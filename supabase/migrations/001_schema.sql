@@ -635,6 +635,10 @@ create policy "own review insert"       on reviews         for insert to authent
 create policy "own review update"       on reviews         for update to authenticated using (member_id = (me()).id) with check (member_id = (me()).id);
 create policy "own review delete"       on reviews         for delete to authenticated using (member_id = (me()).id or is_admin());
 
+-- Table access for signed-in users; the policies above decide which rows they see.
+-- (Explicit so it works even when "Grant API access to new tables automatically" is off.)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
 grant select on applicant_scores to authenticated;
 
 -- Function access. Supabase lets anyone call public functions by default, so lock them down.
