@@ -1,0 +1,8 @@
+.DS_Store
+.env
+.env.*
+supabase/.temp/
+supabase/.branches/
+node_modules/
+supabase/seed/
+*.sql.bak
