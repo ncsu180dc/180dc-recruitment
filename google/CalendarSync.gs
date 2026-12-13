@@ -17,9 +17,9 @@
  * are editable in Settings > Google Calendar.
  */
 
-const SUPABASE_URL      = 'https://YOUR-PROJECT-REF.supabase.co';
-const SUPABASE_ANON_KEY = 'YOUR-ANON-KEY';          // same key as web/config.js
-const SYNC_SECRET       = 'PASTE-FROM-APP-SETTINGS';
+const SUPABASE_URL      = 'https://pxbodhchevlkdvppoiks.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB4Ym9kaGNoZXZsa2R2cHBvaWtzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxMjEzNzgsImV4cCI6MjExMjY5NzM3OH0.1uk5_8sUmSLenpGLl9v3znEcaTnxE-nJrkdg4lIRarY';   // public key, same as web/config.js
+const SYNC_SECRET       = 'PASTE-FROM-APP-SETTINGS';   // app: Settings > Google Calendar > Show sync secret. Paste it only here in Apps Script, never in GitHub.
 const CALENDAR_IDS      = ['primary'];              // 'primary' = this account's main calendar. Add shared calendar IDs if needed.
 
 const DAYS_BACK  = 30;   // also catch bookings that already happened

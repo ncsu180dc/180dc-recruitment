@@ -34,6 +34,13 @@ function ago(iso) {
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : fmtWhen(iso);
 }
 
+/* ============================== logo ============================== */
+// Official 180DC logo, served from 180dc.org. If it can't load, a text wordmark shows instead.
+const LOGO = "https://cdn.prod.website-files.com/63b610d81215b25001c51b2b/6473fc49131edc263274c582_180DEGREES-FULL-CONSULTING-LANDSCAPE%20(1).avif";
+const LOGO_WHITE = "https://cdn.prod.website-files.com/63b610d81215b25001c51b2b/6473fd944a0547694b03e237_180DC_Logo_white.avif";
+const logoHTML = (h = 46) => `<picture><source srcset="${LOGO_WHITE}" media="(prefers-color-scheme: dark)"><img class="logo" src="${LOGO}" alt="180 Degrees Consulting" style="height:${h}px" onerror="this.closest('picture').outerHTML='<span class=&quot;logo-fallback&quot;><b>180</b> Degrees Consulting</span>'"></picture>`;
+$("#logoSlot").innerHTML = logoHTML();
+
 /* ============================== auth ============================== */
 async function start() {
   if (!configured) { view.innerHTML = `<div class="empty"><h2>Not connected yet</h2><p>Add your Supabase project URL and anon key to <code>config.js</code>. The README walks through it.</p></div>`; return; }
@@ -52,7 +59,7 @@ async function start() {
   await loadCycle();
 }
 function loginScreen() {
-  view.innerHTML = `<div class="login"><h2 style="font-size:40px">Recruitment</h2><p>Sign in with the email on the exec roster. We'll email you a one-time sign-in link.</p>
+  view.innerHTML = `<div class="login">${logoHTML(56)}<h2 style="font-size:40px;margin-top:28px">Recruitment</h2><p>Sign in with the email on the exec roster. We'll email you a one-time sign-in link.</p>
     <form id="lf"><label>Email<input id="le" type="email" autocomplete="email" required></label><p><button class="btn p" type="submit">Email me a link</button></p><p id="lm" role="status"></p></form></div>`;
   $("#lf").onsubmit = async (e) => {
     e.preventDefault();
@@ -74,12 +81,14 @@ async function q(promise) {
   return data;
 }
 async function loadGlobal() {
-  const [m, c, t, st] = await Promise.all([
+  const [m, c, t, st, ac] = await Promise.all([
     q(sb.from("members").select("*").order("name")),
     q(sb.from("cycles").select("*").order("created_at", { ascending: false })),
     q(sb.from("email_templates").select("*").order("key")),
     q(sb.from("app_settings").select("*")),
+    q(sb.from("applicants").select("cycle_id")),
   ]);
+  S.counts = {}; ac.forEach((r) => (S.counts[r.cycle_id] = (S.counts[r.cycle_id] || 0) + 1));
   S.members = m; S.cycles = c; S.templates = t; S.settings = Object.fromEntries(st.map((x) => [x.key, x.value]));
 }
 async function loadCycle() {
@@ -194,7 +203,7 @@ function vPipeline() {
         <td><b>${esc(fullName(a))}</b><div class="mute small" style="overflow-wrap:anywhere">${esc(a.email)}</div></td><td>${tag(a.track)}</td>
         <td>${esc([a.year, a.major].filter(Boolean).join(" · "))}</td><td class="small">${esc((a.submitted_at || a.created_at) ? fmtWhen(a.submitted_at || a.created_at, { weekday: undefined, hour: undefined, minute: undefined }) : "")}</td>
         <td class="small">${v.length ? v.map((r) => `${esc(memberName(r.member_id))}: <b>${esc(r.vote || "–")}</b>`).join("<br>") : '<span class="mute">None</span>'}</td>
-        <td class="n">${fmtNum(s.r1_rating)}</td><td class="n">${fmtNum(s.r2_rating)}</td><td class="n" style="color:var(--redink)">${fmtNum(s.final_score)}</td><td>${esc(a.stage)}</td></tr>`; }).join("")}
+        <td class="n">${fmtNum(s.r1_rating)}</td><td class="n">${fmtNum(s.r2_rating)}</td><td class="n" style="color:var(--brandink)">${fmtNum(s.final_score)}</td><td>${esc(a.stage)}</td></tr>`; }).join("")}
       </tbody></table></div>`;
   } else {
     const by = {};
@@ -256,7 +265,7 @@ async function readFile(file) {
   if (!headers.length || !rows.length) { toast("That file has no responses in it."); return; }
   const map = guessMap(headers, rows, S.cur.import_map || {});
   const guessTrack = /dcp|developing/i.test(file.name) ? "DCP" : /consult/i.test(file.name) ? "Consultant" : null;
-  S.imp = { fileName: file.name, headers, rows, map, trackMode: map.includes("track") ? "column" : guessTrack || "Consultant", done: null };
+  S.imp = { fileName: file.name, headers, rows, map, guess: guessMap(headers, rows), trackMode: map.includes("track") ? "column" : guessTrack || "Consultant", done: null };
   render();
 }
 function importPanel(I) {
@@ -284,14 +293,15 @@ function importPanel(I) {
     ${built.dupes ? `<p class="mute small">${built.dupes} people submitted more than once; their latest response is used.</p>` : ""}
     ${built.problems.length ? `<details class="small"><summary>Rows that can't be imported</summary><p>${built.problems.map(esc).join("<br>")}</p></details>` : ""}
     ${add.length ? `<p class="small"><b>New:</b> ${add.slice(0, 12).map((r) => esc(`${r.first_name} ${r.last_name}`.trim())).join(", ")}${add.length > 12 ? ` and ${add.length - 12} more` : ""}</p>` : ""}
-    <p class="row"><button class="btn r" type="button" id="impGo" ${missing.length || !built.rows.length ? "disabled" : ""}>Import ${built.rows.length} ${built.rows.length === 1 ? "person" : "people"}</button>
+    <p class="row"><button class="btn p" type="button" id="impGo" ${missing.length || !built.rows.length ? "disabled" : ""}>Import ${built.rows.length} ${built.rows.length === 1 ? "person" : "people"}</button>
       <button class="btn" type="button" id="impReset">Start over</button><span id="impMsg" class="small" role="status">${I.done ? esc(I.done) : ""}</span></p></div>`;
 }
 async function runImport() {
   const I = S.imp;
   const built = buildRows(I.headers, I.rows, I.map, I.trackMode);
   const b = $("#impGo"); b.disabled = true; b.textContent = "Importing…";
-  const remember = Object.fromEntries(I.headers.map((h, k) => [h, I.map[k]]));
+  // remember only the columns someone changed by hand
+  const remember = Object.fromEntries(I.headers.map((h, k) => [h, I.map[k]]).filter(([, f], k) => f !== I.guess[k]));
   let added = 0, updated = 0, skipped = [];
   try {
     for (let i = 0; i < built.rows.length; i += 400) {
@@ -399,7 +409,7 @@ function vRankings() {
       <span class="mute small">Final score = behavioral × ${esc(c.w_r1)} + case × ${esc(c.w_r2)}</span></div>
     <div class="twocol">
       <div><h2 class="sec" style="margin-top:0">After round 2</h2><table class="stack"><thead><tr><th>#</th><th>Name</th><th>R1</th><th>R2</th><th>Final</th><th>Decision</th></tr></thead><tbody>
-      ${r2.map((a, i) => `<tr class="click ${a.r2_decision === "No" ? "cut" : ""}" data-open="${esc(a.id)}"><td class="rank">${i + 1}</td><td>${esc(fullName(a))}${adv(a) ? `<div class="mute small">Advocates: ${esc(adv(a))}</div>` : ""}</td><td class="n">${fmtNum(sc(a.id).r1_rating)}</td><td class="n">${fmtNum(sc(a.id).r2_rating)}</td><td class="n" style="color:var(--redink)">${fmtNum(sc(a.id).final_score)}</td><td>${chip(a.r2_decision)}</td></tr>`).join("") || '<tr><td colspan="6" class="mute">Nobody has advanced past round 1 yet.</td></tr>'}
+      ${r2.map((a, i) => `<tr class="click ${a.r2_decision === "No" ? "cut" : ""}" data-open="${esc(a.id)}"><td class="rank">${i + 1}</td><td>${esc(fullName(a))}${adv(a) ? `<div class="mute small">Advocates: ${esc(adv(a))}</div>` : ""}</td><td class="n">${fmtNum(sc(a.id).r1_rating)}</td><td class="n">${fmtNum(sc(a.id).r2_rating)}</td><td class="n" style="color:var(--brandink)">${fmtNum(sc(a.id).final_score)}</td><td>${chip(a.r2_decision)}</td></tr>`).join("") || '<tr><td colspan="6" class="mute">Nobody has advanced past round 1 yet.</td></tr>'}
       </tbody></table></div>
       <div><h2 class="sec" style="margin-top:0">Round 1</h2><table class="stack"><thead><tr><th>#</th><th>Name</th><th>Rating</th><th>Interviewers</th><th>Decision</th></tr></thead><tbody>
       ${r1.map((a, i) => { const s = slotFor(a.id, "R1"); return `<tr class="click ${a.r1_decision === "No" ? "cut" : ""}" data-open="${esc(a.id)}"><td class="rank">${i + 1}</td><td>${esc(fullName(a))}</td><td class="n">${fmtNum(sc(a.id).r1_rating)}</td><td>${esc([memberName(s?.exec_id), memberName(s?.shadow_id)].filter(Boolean).join(" + "))}</td><td>${chip(a.r1_decision)}</td></tr>`; }).join("") || '<tr><td colspan="5" class="mute">No round 1 results yet.</td></tr>'}
@@ -442,7 +452,7 @@ function vOutbox() {
   view.innerHTML = `<div class="bar"><div class="seg" role="group" aria-label="Status">${[["pending", "Needs approval"], ["approved", "Ready to send"], ["sent", "Sent"], ["failed", "Failed"], ["skipped", "Skipped"]].map(([k, l]) => `<button type="button" data-box="${k}" aria-pressed="${box === k}">${l} (${counts[k]})</button>`).join("")}</div></div>
     <p class="mute small">${box === "pending" ? "Decisions in the active cycle queue an email here (invites include the Google Calendar booking link). Check them, edit if needed, then approve. Sending needs the club Gmail set up (see the README); until then, use Skip." : box === "approved" ? "Approved emails go out when you click Send now, or automatically if the scheduled job is set up." : ""}</p>
     ${box === "pending" && list.length ? `<p class="row"><button class="btn s" type="button" id="selAll">Select all</button><button class="btn p s" type="button" id="approve">Approve selected</button><button class="btn s" type="button" id="skip">Skip selected</button></p>` : ""}
-    ${box === "approved" && list.length ? `<p><button class="btn r" type="button" id="send">Send ${list.length} now</button></p>` : ""}
+    ${box === "approved" && list.length ? `<p><button class="btn p" type="button" id="send">Send ${list.length} now</button></p>` : ""}
     ${list.map((o) => `<div class="mail"><div class="row">${box === "pending" ? `<input type="checkbox" data-pick="${esc(o.id)}" aria-label="Select">` : ""}
         <b>${esc(o.applicants.first_name + " " + o.applicants.last_name)}</b><span class="mute small">${esc(label(o.template_key))} · ${esc(o.to_email)}${o.sent_at ? " · sent " + esc(fmtWhen(o.sent_at)) : ""}</span>
         ${box === "failed" ? `<button class="btn s" type="button" data-retry="${esc(o.id)}">Retry</button>` : ""}${box === "skipped" ? `<button class="btn s" type="button" data-retry="${esc(o.id)}">Move to ready</button>` : ""}</div>
@@ -479,12 +489,11 @@ function vSettings() {
   view.innerHTML = `${!ad ? '<p class="note">Only admins can change cycle settings and the roster. You can edit email templates.</p>' : ""}
   <div class="twocol">
    <div>
-    ${c ? `<h2 class="sec" style="margin-top:0">This cycle</h2>
+    ${cyclesPanel(ad)}
+    ${c ? `<h2 class="sec">Settings for ${esc(c.name)}</h2>
     <div class="grid"><label>Name<input id="cName" value="${esc(c.name)}" ${dis}></label>
-      <label>Status<select id="cStatus" ${dis}>${[["setup", "Setting up"], ["active", "Active"], ["archived", "Archived"]].map(([k, l]) => `<option value="${k}" ${c.status === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label>Behavioral weight<input id="cW1" type="number" step="0.05" min="0" max="1" value="${esc(c.w_r1)}" ${dis}></label>
       <label>Case weight<input id="cW2" type="number" step="0.05" min="0" max="1" value="${esc(c.w_r2)}" ${dis}></label></div>
-    <p class="mute small">Only one cycle is Active at a time. Calendar bookings go to the Active cycle, and decision emails are only queued there.</p>
     <label style="margin-top:12px">Client teams (one per line)<textarea id="cTeams" ${dis}>${esc((c.teams || []).join("\n"))}</textarea></label>
 
     <h2 class="sec">Google Calendar</h2>
@@ -502,8 +511,6 @@ function vSettings() {
       ${ad ? `<p class="small">The Apps Script needs this sync secret (see <code>google/CalendarSync.gs</code> and the README). Treat it like a password.</p>
         <p class="row"><button class="btn s" type="button" id="showSec">${S.secret ? "Hide" : "Show"} sync secret</button>${S.secret ? `<code class="secret">${esc(S.secret)}</code><button class="btn s" type="button" id="cpSec">Copy</button><button class="btn s" type="button" id="rotSec">Make a new one</button>` : ""}</p>` : ""}
     </div>` : ""}
-    ${ad ? `<div class="panel"><h3>Start a new cycle</h3><p class="mute small">Teams, weights, calendar settings and your CSV column choices carry over from the cycle you're viewing. Past cycles stay in the Cycle menu.</p>
-      <div class="row"><input id="ncName" placeholder="Spring 2027" style="flex:1 1 200px;width:auto"><button class="btn r" type="button" id="ncGo">Create</button></div></div>` : ""}
     ${ad ? `<div class="panel"><h3>Club name in emails</h3><div class="row"><input id="sClub" value="${esc(S.settings.club_name || "")}" style="flex:1 1 220px;width:auto"><button class="btn s" type="button" id="sSave">Save</button></div></div>` : ""}
    </div>
    <div>
@@ -529,12 +536,7 @@ function vSettings() {
     $("#cSave").onclick = async () => {
       const url = (v) => { v = v.trim(); return v && !/^https:\/\//i.test(v) ? null : v || null; };
       if (($("#cU1").value.trim() && !url($("#cU1").value)) || ($("#cU2").value.trim() && !url($("#cU2").value))) { toast("Booking links should start with https://"); return; }
-      const st = $("#cStatus").value;
-      if (st === "active" && c.status !== "active") {
-        const other = S.cycles.find((x) => x.status === "active" && x.id !== c.id);
-        if (other) await q(sb.from("cycles").update({ status: "archived" }).eq("id", other.id));
-      }
-      await q(sb.from("cycles").update({ name: $("#cName").value.trim() || c.name, status: st, w_r1: num($("#cW1").value) ?? 0.6, w_r2: num($("#cW2").value) ?? 0.4,
+      await q(sb.from("cycles").update({ name: $("#cName").value.trim() || c.name, w_r1: num($("#cW1").value) ?? 0.6, w_r2: num($("#cW2").value) ?? 0.4,
         teams: $("#cTeams").value.split("\n").map((x) => x.trim()).filter(Boolean), r1_booking_url: url($("#cU1").value), r2_booking_url: url($("#cU2").value),
         r1_match: $("#cM1").value.trim() || "round 1", r2_match: $("#cM2").value.trim() || "round 2" }).eq("id", c.id));
       await reloadAll("Cycle saved");
@@ -546,14 +548,8 @@ function vSettings() {
       render(); toast("New secret made. Paste it into the Apps Script, or syncing stops.");
     });
   }
+  bindCycles(ad);
   if (ad) {
-    $("#ncGo").onclick = async () => {
-      const name = $("#ncName").value.trim(); if (!name) return $("#ncName").focus();
-      const b = c || {};
-      const [row] = await q(sb.from("cycles").insert({ name, status: "setup", w_r1: b.w_r1 ?? 0.6, w_r2: b.w_r2 ?? 0.4, teams: b.teams || [], r1_booking_url: b.r1_booking_url || null, r2_booking_url: b.r2_booking_url || null,
-        r1_match: b.r1_match || "round 1, r1, behavioral", r2_match: b.r2_match || "round 2, r2, case", import_map: b.import_map || {} }).select());
-      S.ui.cycle = row.id; S.cur = row; await reloadAll(`${name} created. Set its status to Active when you're ready.`);
-    };
     $("#sSave").onclick = async () => {
       await q(sb.from("app_settings").upsert([{ key: "club_name", value: $("#sClub").value.trim() }]));
       await reloadAll("Saved");
@@ -573,9 +569,71 @@ function vSettings() {
     toast("Template saved"); await loadGlobal();
   }));
 }
+/* ----- cycles: create, open, change status, delete ----- */
+const ST_LABEL = { setup: "Setting up", active: "Active", archived: "Archived" };
+function cyclesPanel(ad) {
+  const c = S.cur;
+  return `<h2 class="sec" style="margin-top:0">Cycles</h2>
+    <p class="mute small">One cycle per recruitment season. The <b>Active</b> cycle is the live one: calendar bookings and decision emails go there, and only one can be Active. Archived cycles stay here to look back at.</p>
+    ${S.cycles.length ? `<table class="stack cycles"><thead><tr><th>Cycle</th><th>Status</th><th>Candidates</th><th></th></tr></thead><tbody>
+    ${S.cycles.map((x) => `<tr class="${x.id === c?.id ? "cur" : ""}">
+      <td><b>${esc(x.name)}</b>${x.id === c?.id ? ' <span class="mute small">· open now</span>' : ""}</td>
+      <td>${ad ? `<select data-cst="${esc(x.id)}" aria-label="Status of ${esc(x.name)}">${Object.entries(ST_LABEL).map(([k, l]) => `<option value="${k}" ${x.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>` : esc(ST_LABEL[x.status])}</td>
+      <td class="n">${S.counts?.[x.id] || 0}</td>
+      <td><span class="row">${x.id !== c?.id ? `<button class="btn s" type="button" data-copen="${esc(x.id)}">Open</button>` : ""}${ad ? `<button class="btn s" type="button" data-cdel="${esc(x.id)}">Delete</button>` : ""}</span></td></tr>`).join("")}
+    </tbody></table>` : '<p class="mute">No cycles yet.</p>'}
+    <div id="cDelBox"></div>
+    ${ad ? `<div class="row" style="margin-top:14px"><input id="ncName" placeholder="New cycle name, e.g. Spring 2027" aria-label="New cycle name" style="flex:1 1 220px;width:auto">
+      <label class="row small" style="font-weight:400"><input type="checkbox" id="ncActive" checked> Make it the Active cycle</label>
+      <button class="btn p" type="button" id="ncGo">Create cycle</button></div>
+      <p class="mute small">Teams, weights, calendar settings and your CSV column choices are copied from ${c ? esc(c.name) : "the cycle you're viewing"}.</p>` : ""}`;
+}
+async function setCycleStatus(id, st) {
+  if (st === "active") {
+    const other = S.cycles.find((x) => x.status === "active" && x.id !== id);
+    if (other) await q(sb.from("cycles").update({ status: "archived" }).eq("id", other.id));
+  }
+  await q(sb.from("cycles").update({ status: st }).eq("id", id));
+}
+function bindCycles(ad) {
+  $$("[data-copen]", view).forEach((b) => (b.onclick = async () => { S.cur = S.cycles.find((x) => x.id === b.dataset.copen); S.ui.cycle = S.cur.id; S.imp = null; renderCycleSelect(); await loadCycle(); toast(`Now viewing ${S.cur.name}`); }));
+  if (!ad) return;
+  $$("[data-cst]", view).forEach((s) => (s.onchange = async () => {
+    const x = S.cycles.find((y) => y.id === s.dataset.cst);
+    await setCycleStatus(x.id, s.value);
+    await reloadAll(s.value === "active" ? `${x.name} is now the Active cycle` : `${x.name} set to ${ST_LABEL[s.value]}`);
+  }));
+  $$("[data-cdel]", view).forEach((b) => (b.onclick = () => {
+    const x = S.cycles.find((y) => y.id === b.dataset.cdel), n = S.counts?.[x.id] || 0;
+    $("#cDelBox").innerHTML = `<div class="note danger"><p style="margin:0 0 8px"><b>Delete ${esc(x.name)}?</b> This permanently removes the cycle${n ? ` and its <b>${n} candidate${n === 1 ? "" : "s"}</b>, with all their votes, interviews, ratings and decisions` : ""}. It can't be undone.</p>
+      <label class="small">Type <b>${esc(x.name)}</b> to confirm<input id="cDelName" autocomplete="off"></label>
+      <p class="row"><button class="btn r s" type="button" id="cDelGo" disabled>Delete ${esc(x.name)}</button><button class="btn s" type="button" id="cDelNo">Cancel</button></p></div>`;
+    const inp = $("#cDelName"), go = $("#cDelGo");
+    inp.focus();
+    inp.oninput = () => (go.disabled = inp.value.trim() !== x.name);
+    $("#cDelNo").onclick = () => ($("#cDelBox").innerHTML = "");
+    go.onclick = async () => {
+      go.disabled = true; go.textContent = "Deleting…";
+      await q(sb.from("cycles").delete().eq("id", x.id));
+      if (S.cur?.id === x.id) { S.ui.cycle = null; S.cur = null; }
+      await reloadAll(`${x.name} deleted`);
+    };
+  }));
+  $("#ncGo").onclick = async () => {
+    const name = $("#ncName").value.trim(); if (!name) return $("#ncName").focus();
+    if (S.cycles.some((x) => x.name.toLowerCase() === name.toLowerCase())) { toast("There's already a cycle with that name"); return; }
+    const makeActive = $("#ncActive").checked;
+    const b = S.cur || {};
+    const [row] = await q(sb.from("cycles").insert({ name, status: "setup", w_r1: b.w_r1 ?? 0.6, w_r2: b.w_r2 ?? 0.4, teams: b.teams || [], r1_booking_url: b.r1_booking_url || null, r2_booking_url: b.r2_booking_url || null,
+      r1_match: b.r1_match || "round 1, r1, behavioral", r2_match: b.r2_match || "round 2, r2, case", import_map: b.import_map || {} }).select());
+    if (makeActive) await setCycleStatus(row.id, "active");
+    S.ui.cycle = row.id; S.cur = row; S.imp = null;
+    await reloadAll(`${name} created${makeActive ? " and set as the Active cycle" : ""}. Import its applications on the Import tab.`);
+  };
+}
 async function reloadAll(msg) {
   await loadGlobal();
-  S.cur = S.cycles.find((c) => c.id === (S.ui.cycle || S.cur?.id)) || S.cycles[0] || null;
+  S.cur = S.cycles.find((c) => c.id === (S.ui.cycle || S.cur?.id)) || S.cycles.find((c) => c.status === "active") || S.cycles[0] || null;
   renderCycleSelect(); await loadCycle(); if (msg) toast(msg);
 }
 

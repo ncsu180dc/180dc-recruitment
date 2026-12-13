@@ -67,13 +67,18 @@ export function guessField(header, values) {
   if (/^minor|minor (and|or|\/)|concentration/.test(x)) return "minor";
   if (/^(intended |primary )?major/.test(x)) return "major";
   if (/resume|\bcv\b/.test(x)) return share(values, isUrl) > 0.5 ? "resume_url" : "answer";
-  if (/^(exec|shadow) (vote|comment)$|^final say$|^notes?$/.test(x)) return "skip";   // columns added in the responses sheet, not form questions
+  // columns exec adds in the responses sheet (votes, comments, decisions), not form questions
+  if (/^(exec|shadow|reviewer)\s*\d*\s*(vote|votes|comments?|commentary|notes?)$|^final (say|decision)|^decision$|^notes?$|^comments?$|^(vote|status)$/.test(x)) return "skip";
   return "answer";
 }
 
 // Guess every column, then fix clashes: one column per field, and the NC State column wins "email".
 export function guessMap(headers, rows, remembered = {}) {
-  const map = headers.map((h, k) => remembered[h] || guessField(h, rows.slice(0, 50).map((r) => r[k])));
+  // A remembered choice wins, except "answer": that's the default, so a fresh guess (e.g. "skip") beats it.
+  const map = headers.map((h, k) => {
+    const g = guessField(h, rows.slice(0, 50).map((r) => r[k]));
+    return remembered[h] && remembered[h] !== "answer" ? remembered[h] : g;
+  });
   const emailCols = map.map((f, k) => (f === "email" ? k : -1)).filter((k) => k >= 0);
   if (emailCols.length > 1) {
     const byHeader = emailCols.find((k) => /(nc ?state|ncsu|unity)/i.test(headers[k]));
