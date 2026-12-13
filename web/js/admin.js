@@ -56,8 +56,12 @@ function loginScreen() {
     <form id="lf"><label>Email<input id="le" type="email" autocomplete="email" required></label><p><button class="btn p" type="submit">Email me a link</button></p><p id="lm" role="status"></p></form></div>`;
   $("#lf").onsubmit = async (e) => {
     e.preventDefault();
-    const { error } = await sb.auth.signInWithOtp({ email: $("#le").value.trim(), options: { emailRedirectTo: location.origin + location.pathname } });
-    $("#lm").textContent = error ? errText(error) : "Check your inbox for the sign-in link. You can close this tab.";
+    const btn = $("#lf button");
+    if (btn.disabled) return;
+    btn.disabled = true; btn.textContent = "Sending…";
+    const { error } = await sb.auth.signInWithOtp({ email: $("#le").value.trim().toLowerCase(), options: { emailRedirectTo: location.origin + location.pathname } });
+    $("#lm").textContent = error ? errText(error) : "Check your inbox (and spam) for the sign-in link. You can close this tab.";
+    if (error) { btn.disabled = false; btn.textContent = "Email me a link"; }
   };
 }
 async function signOut() { await sb.auth.signOut(); location.reload(); }
