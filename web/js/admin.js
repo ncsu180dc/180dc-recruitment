@@ -68,7 +68,7 @@ async function start() {
     $("#so").onclick = signOut; return;
   }
   S.me = me;
-  $("#hdr").hidden = false; $("#numsBand").hidden = false;
+  $("#hdr").hidden = false;
   await loadGlobal();
   S.cur = S.cycles.find((c) => c.id === S.ui.cycle) || S.cycles.find((c) => c.status === "active") || S.cycles[0] || null;
   renderCycleSelect();
@@ -148,8 +148,11 @@ window.addEventListener("focus", () => {
   if (S.me && S.cur && !typing && route() !== "import") loadCycle(); // pick up changes teammates and the calendar made
 });
 
-const ROUTES = [["pipeline", "Candidates"], ["import", "Import"], ["screening", "Screening"], ["interviews", "Interviews"], ["rankings", "Rankings"], ["final", "Final list"], ["outbox", "Outbox"], ["settings", "Settings"]];
-const route = () => { const r = location.hash.slice(1); return ROUTES.some(([k]) => k === r) ? r : "pipeline"; };
+// Tabs in the nav. Import lives under Candidates and Final list under Rankings (sub-tabs).
+const ROUTES = [["home", "Home"], ["pipeline", "Candidates"], ["screening", "Screening"], ["interviews", "Interviews"], ["rankings", "Rankings"], ["outbox", "Outbox"], ["settings", "Settings"]];
+const SUB = { import: "pipeline", final: "rankings" };
+const SUBTABS = { pipeline: [["pipeline", "All candidates"], ["import", "Import Google Form CSV"]], rankings: [["rankings", "Rankings"], ["final", "Final list"]] };
+const route = () => { const r = location.hash.slice(1); return ROUTES.some(([k]) => k === r) || SUB[r] ? r : "home"; };
 
 // Re-rendering replaces the DOM; put focus back on the same field afterwards.
 function focusSel() {
@@ -170,21 +173,61 @@ function renderInner() {
   const unm = S.events.filter((e) => e.status === "unmatched").length;
   const todo = S.me ? S.assign.filter((x) => x.member_id === S.me.id && A(x.applicant_id)?.stage === "Applied" && !myVote(x.applicant_id)).length : 0;
   const badge = (k) => (k === "outbox" ? pend : k === "interviews" ? unm : k === "screening" ? todo : 0);
-  $("#tabs").innerHTML = ROUTES.map(([k, l]) => `<a href="#${k}" ${k === r ? 'aria-current="page"' : ""}>${l}${badge(k) ? `<span class="n">${badge(k)}</span>` : ""}</a>`).join("");
-  renderNums();
+  const top = SUB[r] || r;
+  $("#tabs").innerHTML = ROUTES.map(([k, l]) => `<a href="#${k}" ${k === top ? 'aria-current="page"' : ""}>${l}${badge(k) ? `<span class="n">${badge(k)}</span>` : ""}</a>`).join("");
   if (!S.cur && r !== "settings") {
     view.innerHTML = `<div class="empty"><h2>No recruitment cycle yet</h2><p>${isAdmin() ? "Create one in Settings." : "Ask an admin to create one."}</p>${isAdmin() ? `<a class="btn p" href="#settings" style="display:inline-block;text-decoration:none;padding-top:10px">Go to Settings</a>` : ""}</div>`;
     return;
   }
-  ({ pipeline: vPipeline, import: vImport, screening: vScreening, interviews: vInterviews, rankings: vRankings, final: vFinal, outbox: vOutbox, settings: vSettings })[r]();
+  ({ home: vHome, pipeline: vPipeline, import: vImport, screening: vScreening, interviews: vInterviews, rankings: vRankings, final: vFinal, outbox: vOutbox, settings: vSettings })[r]();
+  if (SUBTABS[top]) view.insertAdjacentHTML("afterbegin", `<div class="subnav">${SUBTABS[top].map(([k, l]) => `<a href="#${k}" ${k === r ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</div>`);
   if (S.ui.openId && $("#drawer").open) drawer(S.ui.openId, true);
 }
-function renderNums() {
-  const list = S.apps.filter((a) => S.ui.track === "All" || a.track === S.ui.track);
-  const n = [0, 0, 0, 0, 0];
-  list.forEach((a) => { const r = reached(a); for (let i = 0; i <= Math.min(r, 3); i++) n[i]++; if (a.stage === "Member") n[4]++; });
-  const lab = ["Applied", "Reached round 1", "Reached round 2", "Reached final", "Members"];
-  $("#nums").innerHTML = n.map((v, i) => `<div class="${i === 4 ? "hot" : ""}"><b>${v}</b><span>${lab[i]}</span></div>`).join("");
+/* ============================== home ============================== */
+function vHome() {
+  const c = S.cur, me = S.me, ad = isAdmin();
+  const now = Date.now(), week = now + 7 * 864e5;
+  const cnt = (st) => S.apps.filter((a) => a.stage === st).length;
+  const strip = [["Applied", "Applied", cnt("Applied")], ["Round 1", "Round 1", cnt("Round 1")], ["Round 2", "Round 2", cnt("Round 2")],
+    ["Offer pending", "Offers out", cnt("Offer pending")], ["Member", "Members", cnt("Member")], [null, "Cut or waitlisted", S.apps.filter((a) => CLOSED.includes(a.stage)).length]];
+  // my screening
+  const mine = myQueue(), mineLeft = mine.filter((a) => !myVote(a.id));
+  // interviews
+  const upcoming = S.slots.filter((s) => s.applicant_id && s.starts_at && +new Date(s.starts_at) > now - 36e5 && +new Date(s.starts_at) < week).sort((x, y) => x.starts_at.localeCompare(y.starts_at));
+  const myIv = upcoming.filter((s) => s.exec_id === me.id || s.shadow_id === me.id);
+  const openTimes = S.slots.filter((s) => !s.applicant_id && s.starts_at && +new Date(s.starts_at) > now).length;
+  const notBooked = ["R1", "R2"].map((R) => S.apps.filter((a) => a.stage === (R === "R1" ? "Round 1" : "Round 2") && !slotFor(a.id, R)).length);
+  const toRate = S.slots.filter((s) => s.applicant_id && s.starts_at && +new Date(s.starts_at) < now && s.rating == null && (s.exec_id === me.id || s.shadow_id === me.id));
+  // email + decisions
+  const emails = S.outbox.filter((o) => ["pending", "approved", "failed"].includes(o.status)).length;
+  const voted = (appId, mid) => S.reviews.some((r) => r.applicant_id === appId && r.member_id === mid && r.vote);
+  const screened = S.apps.filter((a) => a.stage === "Applied" && assignedTo(a.id).length && assignedTo(a.id).every((m) => voted(a.id, m))).length;
+  const rated = (R, st) => S.apps.filter((a) => a.stage === st && S.slots.some((s) => s.applicant_id === a.id && s.round === R && s.rating != null)).length;
+  const who = (s) => esc([memberName(s.exec_id), memberName(s.shadow_id)].filter(Boolean).join(" + ")) || '<span class="mute">No interviewer yet</span>';
+  const ivRow = (s) => { const a = A(s.applicant_id); return `<tr class="click" data-open="${esc(a?.id || "")}"><td class="n nowrap">${esc(fmtWhen(s.starts_at))}</td><td>${esc(s.room || "")}</td><td><b>${esc(a ? label(a) : "")}</b>${a ? tag(a.track) : ""}</td><td class="small">${s.round}</td><td class="small">${who(s)}</td></tr>`; };
+  const todo = [];
+  if (mineLeft.length) todo.push(`<b>${mineLeft.length}</b> application${mineLeft.length === 1 ? "" : "s"} to screen <button class="btn p s" type="button" id="hScreen">${mineLeft.length < mine.length ? "Continue" : "Start"} screening →</button>`);
+  if (toRate.length) todo.push(`<b>${toRate.length}</b> interview${toRate.length === 1 ? "" : "s"} you did need a rating <a href="#interviews">Rate them</a>`);
+  if (ad && screened) todo.push(`<b>${screened}</b> fully screened, waiting on a decision <a href="#screening">Go through results</a>`);
+  if (ad && rated("R1", "Round 1")) todo.push(`<b>${rated("R1", "Round 1")}</b> rated in round 1, waiting on a decision <a href="#rankings">Rankings</a>`);
+  if (ad && rated("R2", "Round 2")) todo.push(`<b>${rated("R2", "Round 2")}</b> rated in round 2, waiting on a decision <a href="#rankings">Rankings</a>`);
+  if (emails) todo.push(`<b>${emails}</b> email${emails === 1 ? "" : "s"} waiting to send <a href="#outbox">Outbox</a>`);
+  view.innerHTML = `
+  <div class="hello"><h2>Hi ${esc((me.name || "").split(" ")[0] || "there")}</h2><p class="mute">${esc(c.name)} · ${esc(c.status === "active" ? "active cycle" : c.status === "setup" ? "setting up" : "archived")}</p></div>
+  <div class="strip">${strip.map(([st, l, v]) => `<a href="#pipeline" ${st ? `data-stage="${esc(st)}"` : ""}><b>${v}</b><span>${l}</span></a>`).join("")}</div>
+  <div class="homegrid">
+    <section class="hcard"><h3>Needs you</h3>${todo.length ? `<ul class="todo">${todo.map((t) => `<li>${t}</li>`).join("")}</ul>` : '<p class="mute">You\'re all caught up.</p>'}</section>
+    <section class="hcard"><h3>Your interviews this week</h3>${myIv.length ? `<ul class="todo">${myIv.map((s) => { const a = A(s.applicant_id); return `<li><a href="#" data-open="${esc(a?.id || "")}" style="margin:0;text-decoration:none;color:inherit"><b>${esc(fmtWhen(s.starts_at))}</b><br><span class="small">${esc(a ? label(a) : "")} · ${s.round}${s.room ? " · " + esc(s.room) : ""}${s.shadow_id === me.id ? " · you're shadowing" : ""}</span></a></li>`; }).join("")}</ul>` : '<p class="mute">You\'re not on any interviews in the next 7 days.</p>'}</section>
+    <section class="hcard"><h3>Booking</h3>
+      <p><b>${openTimes}</b> open time${openTimes === 1 ? "" : "s"} left · <b>${upcoming.length}</b> booked this week</p>
+      ${notBooked[0] ? `<p class="small">${notBooked[0]} in Round 1 haven't booked yet.</p>` : ""}${notBooked[1] ? `<p class="small">${notBooked[1]} in Round 2 haven't booked yet.</p>` : ""}
+      <p><a href="#interviews">Interviews and open times →</a></p></section>
+  </div>
+  <h2 class="sec">All interviews this week <span class="mute small">${upcoming.length}</span></h2>
+  ${upcoming.length ? `<table class="stack"><thead><tr><th>When</th><th>Room</th><th>Candidate</th><th>Round</th><th>Interviewing</th></tr></thead><tbody>${upcoming.map(ivRow).join("")}</tbody></table>` : '<p class="mute">Nothing booked in the next 7 days.</p>'}`;
+  $("#hScreen") && ($("#hScreen").onclick = () => { const n = mineLeft[0]; if (n) drawer(n.id); });
+  $$("[data-stage]", view).forEach((el) => (el.onclick = () => { S.ui.layout = "board"; if (CLOSED.includes(el.dataset.stage)) S.ui.closed = true; keepUI(); }));
+  bindCommon();
 }
 function trackSeg() {
   return `<div class="seg" role="group" aria-label="Track">${["All", "Consultant", "DCP"].map((t) => `<button type="button" data-track="${t}" aria-pressed="${S.ui.track === t}">${t}</button>`).join("")}</div>`;
@@ -525,17 +568,20 @@ function vInterviews() {
       <td><button class="btn s" type="button" data-ign="${esc(e.id)}">Not an interview</button></td></tr>`;
   view.innerHTML = `<div class="bar"><div class="seg" role="group" aria-label="Round">${[["R1", "Round 1 · behavioral"], ["R2", "Round 2 · case"]].map(([k, l]) => `<button type="button" data-round="${k}" aria-pressed="${R === k}">${l}</button>`).join("")}</div>${trackSeg()}<input type="search" id="q" placeholder="Search candidate" aria-label="Search" value="${esc(S.ui.q)}"></div>
     ${S.events.length || lastSync() ? syncLine() : ""}
-    <div class="panel booklink"><h3>Booking link for ${R === "R1" ? "round 1" : "round 2"}</h3>
-      <p class="small">Candidates in ${stage} open this link, enter the email they applied with and pick an open time. They see only times (and the room once booked), never who's interviewing. The invite email in Outbox already includes it.</p>
-      <p class="row"><code class="secret" style="flex:1 1 300px">${esc(bookUrl(R))}</code><button class="btn s" type="button" id="cpBook">Copy link</button><a class="btn s" href="${esc(bookUrl(R))}" target="_blank" rel="noopener" style="text-decoration:none;padding-top:8px">Preview</a></p>
-      <p class="small mute">${list.filter((s) => !s.applicant_id && s.starts_at && new Date(s.starts_at) > Date.now()).length} open · ${list.filter((s) => s.applicant_id).length} booked</p></div>
+    <div class="booklink"><b>Booking link</b><code class="secret" title="Candidates in ${stage} open this, enter the email they applied with and pick an open time. They never see who's interviewing.">${esc(bookUrl(R))}</code><button class="btn s" type="button" id="cpBook">Copy</button><a class="btn s" href="${esc(bookUrl(R))}" target="_blank" rel="noopener" style="text-decoration:none;padding-top:8px">Preview</a>
+      <span class="small mute">${list.filter((s) => !s.applicant_id && s.starts_at && new Date(s.starts_at) > Date.now()).length} open · ${list.filter((s) => s.applicant_id).length} booked · in the invite email already</span></div>
     ${unm.length ? `<div class="panel alert"><h3>${unm.length} booking${unm.length === 1 ? "" : "s"} we couldn't match</h3>
       <p class="small">These people booked a ${R === "R1" ? "round 1" : "round 2"} time on Google Calendar, but their email and name didn't match anyone imported. Pick who each one is, or mark it as not an interview.</p>
       <div class="scroll"><table class="stack"><thead><tr><th>When</th><th>Booked by</th><th>Event</th><th>Candidate</th><th></th></tr></thead><tbody>${unm.map(evRow).join("")}</tbody></table></div></div>` : ""}
     ${unmOther ? `<p class="small warn">${unmOther} unmatched booking${unmOther === 1 ? "" : "s"} in the other round.</p>` : ""}
     ${waiting.length ? `<div class="note"><b>${waiting.length} in ${stage} haven't booked yet:</b> ${waiting.map((a) => `<a href="#" data-open="${esc(a.id)}">${esc(fullName(a))}</a>`).join(", ")}.</div>` : ""}
     ${cancelled.length ? `<p class="small mute">Cancelled on Google Calendar: ${cancelled.map((e) => esc(`${fullName(A(e.applicant_id) || { first_name: e.guest_name || "", last_name: "" })} (${fmtWhen(e.starts_at)})`)).join(", ")}.</p>` : ""}
-    ${days.map((d) => { const ds = timed.filter((s) => dayKey(s.starts_at) === d); return `<h2 class="day">${esc(fmtDay(ds[0].starts_at))} <span class="mute small">${ds.length} interview${ds.length === 1 ? "" : "s"}</span></h2><table class="stack">${head}<tbody>${ds.map(row).join("")}</tbody></table>`; }).join("") || `<p class="mute">No ${R === "R1" ? "round 1" : "round 2"} times yet. Add open times below, then send the invites from Outbox.</p>`}
+    ${days.map((d) => {
+      const ds = timed.filter((s) => dayKey(s.starts_at) === d), bk = ds.filter((s) => s.applicant_id), op = ds.filter((s) => !s.applicant_id);
+      return `<h2 class="day">${esc(fmtDay(ds[0].starts_at))} <span class="mute small">${bk.length} booked · ${op.length} open</span></h2>
+        ${bk.length ? `<table class="stack">${head}<tbody>${bk.map(row).join("")}</tbody></table>` : '<p class="mute small">Nobody booked yet.</p>'}
+        ${op.length ? `<details class="opens"><summary>${op.length} open time${op.length === 1 ? "" : "s"}: ${[...new Set(op.map((s) => fmtTime(s.starts_at)))].join(", ")}</summary><table class="stack">${head}<tbody>${op.map(row).join("")}</tbody></table></details>` : ""}`;
+    }).join("") || `<p class="mute">No ${R === "R1" ? "round 1" : "round 2"} times yet. Add open times below, then send the invites from Outbox.</p>`}
     ${list.some((s) => !s.starts_at) ? `<h2 class="day">No time recorded</h2><table class="stack">${head}<tbody>${list.filter((s) => !s.starts_at).map(row).join("")}</tbody></table>` : ""}
     <div class="panel"><h3>Add open times</h3>
       <p class="mute small">Makes a ${R === "R1" ? "round 1" : "round 2"} time for every room in each time block. Candidates can book them right away. You can change the interviewer on any row after.</p>
