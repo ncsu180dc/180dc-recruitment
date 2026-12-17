@@ -87,7 +87,9 @@ export function guessMap(headers, rows, remembered = {}) {
   }
   if (!map.includes("email")) { const k = map.indexOf("personal_email"); if (k >= 0) map[k] = "email"; }
   const seen = new Set();
-  map.forEach((f, k) => { if (ONE_ONLY.has(f)) { if (seen.has(f)) map[k] = "answer"; else seen.add(f); } });
+  // A second email or name column is identity, not an answer: never let it show up during blind screening.
+  const IDENT = new Set(["first_name", "last_name", "full_name", "email", "personal_email", "year", "grad", "resume_url"]);
+  map.forEach((f, k) => { if (ONE_ONLY.has(f)) { if (seen.has(f)) map[k] = IDENT.has(f) ? "skip" : "answer"; else seen.add(f); } });
   return map;
 }
 

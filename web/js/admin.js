@@ -27,6 +27,12 @@ const fullName = (a) => `${a.first_name} ${a.last_name}`.trim();
 const isBlind = (a) => !!(a && S.cur?.blind_screening && a.stage === "Applied" && !S.ui.reveal);
 const blindNo = (a) => `#${String(a.blind_no ?? "?").padStart(3, "0")}`;
 const label = (a) => (isBlind(a) ? `Applicant ${blindNo(a)}` : fullName(a));
+// In blind mode, drop answers that identify the person (email, name, phone, year...) and mask any email typed into other answers.
+const EMAIL_RE = /[^\s@<>()"',;:]+@[^\s@<>()"',;:]+\.[a-z]{2,}/gi;
+const ID_Q = /e-?mail|\bnames?\b|phone|linkedin|unity ?id|student id|\byear\b|grade|class standing|class of|graduat|pronouns?|gender|hometown|resume link/i;
+const blindAnswers = (list) => (list || [])
+  .filter((x) => !(String(x.q || "").length <= 70 && ID_Q.test(x.q || "")) && !/^\s*\S+@\S+\s*$/.test(x.a || ""))
+  .map((x) => ({ q: x.q, a: String(x.a || "").replace(EMAIL_RE, "[email hidden]") }));
 // Votes are stored as Yes / Maybe / No and shown as Green / Yellow / Red.
 const VOTE = { Yes: ["Green", "g"], Maybe: ["Yellow", "y"], No: ["Red", "r"] };
 const VPTS = { Yes: 2, Maybe: 1, No: 0 };
@@ -843,7 +849,7 @@ function drawer(id, keepScroll) {
       <p class="small">${a.resume_url && /^https:\/\//.test(a.resume_url) ? `<a href="${esc(a.resume_url)}" target="_blank" rel="noopener">Open resume</a> · ` : ""}Applied ${esc(fmtWhen(a.submitted_at || a.created_at))}</p></div>`}
 
     <div class="panel"><h3>Application</h3>
-      ${(a.answers || []).map((x) => `<details class="qa" open><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`).join("") || '<p class="mute">No answers stored.</p>'}
+      ${(blind ? blindAnswers(a.answers) : a.answers || []).map((x) => `<details class="qa" open><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`).join("") || '<p class="mute">No answers stored.</p>'}
       <div class="screen ${mineAssigned ? "mine" : ""}"><h3 style="font-size:18px;margin:0 0 4px">${mineAssigned ? "Your screening vote" : "Your vote"}</h3>
         ${mineAssigned ? `<p class="mute small" style="margin:0 0 10px">You're one of this applicant's ${assignedTo(id).length} assigned reviewers.${qi >= 0 ? ` ${queue.filter((x) => !myVote(x.id)).length} left in your queue.` : ""}</p>` : ""}
         <div class="vbtns" role="group" aria-label="Your vote">${Object.entries(VOTE).map(([v, [l, c]]) => `<button type="button" class="vbtn ${c}" data-vote="${v}" aria-pressed="${mine?.vote === v}">${l}</button>`).join("")}</div>
