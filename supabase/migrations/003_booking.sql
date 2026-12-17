@@ -69,10 +69,10 @@ begin
   select * into old from slots where applicant_id = a.id and round = p_round for update;
   if old.id is not null then
     if old.starts_at is not null and old.starts_at <= now() + interval '12 hours' then
-      return jsonb_build_object('ok', false, 'error', 'Your interview is less than 12 hours away, so it can''t be moved here. Email us to change it.');
+      return jsonb_build_object('ok', false, 'error', 'Your interview is less than 12 hours away, so it can''t be changed online. Reply to your invite email to change it.');
     end if;
     if old.rating is not null or old.comments is not null then
-      return jsonb_build_object('ok', false, 'error', 'Your interview can''t be moved here. Email us to change it.');
+      return jsonb_build_object('ok', false, 'error', 'Your interview can''t be changed online anymore. Reply to your invite email to change it.');
     end if;
     update slots set applicant_id = null where id = old.id;
   end if;

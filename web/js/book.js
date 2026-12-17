@@ -41,6 +41,15 @@ async function load(msg) {
 function show(msg) {
   const mine = st.me.slot;
   const days = [...new Set(st.open.map((s) => dayKey(s.starts_at)))];
+  if (mine?.locked) {
+    main.innerHTML = head(`Hi ${esc(st.me.first || "there")}! You're booked.`) + `${msg ? `<p role="status"><b>${esc(msg)}</b></p>` : ""}
+      <div class="booked"><span class="small">Your ${what}</span><b class="big">${esc(fmtWhen(mine.starts_at))}</b>
+      <span>${esc(mine.minutes)} minutes${mine.room ? ` · ${esc(mine.room)}` : ""}</span></div>
+      <p>To change your time, reply to your invite email.</p>
+      <p class="small"><a href="#" id="other">Not ${esc(st.email)}?</a></p>`;
+    $("#other").onclick = (e) => { e.preventDefault(); st.email = ""; sessionStorage.removeItem("bk_email"); askEmail(); };
+    return;
+  }
   main.innerHTML = head(`Hi ${esc(st.me.first || "there")}! ${mine ? "You're booked. You can switch to another open time below." : "Pick a time that works for you."}`) + `
     ${msg ? `<p role="status"><b>${esc(msg)}</b></p>` : ""}
     ${mine ? `<div class="booked"><span class="small">Your ${what}</span><b class="big">${esc(fmtWhen(mine.starts_at))}</b>

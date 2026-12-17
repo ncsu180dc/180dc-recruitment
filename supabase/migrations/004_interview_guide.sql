@@ -24,3 +24,22 @@ left join lateral (select round(avg(v), 2) as rating from slots s cross join lat
                    where s.applicant_id = a.id and s.round = 'R2' and v is not null) r2 on true;
 
 grant select on applicant_scores to authenticated;
+
+-- The booking page hides open times once a booking can't be moved online
+-- (it has a rating or comments, or it starts within 12 hours).
+create or replace function public_my_booking(p_cycle uuid, p_round text, p_email text)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare a applicants; s slots;
+begin
+  a := booking_applicant(p_cycle, p_round, p_email);
+  if a.id is null then
+    return jsonb_build_object('ok', false, 'error', 'We couldn''t find an interview invite for that email. Use the email you applied with.');
+  end if;
+  select * into s from slots where applicant_id = a.id and round = p_round;
+  return jsonb_build_object('ok', true, 'first', a.first_name,
+    'slot', case when s.id is null then null else jsonb_build_object('id', s.id, 'starts_at', s.starts_at, 'minutes', s.minutes, 'room', s.room,
+      'locked', s.rating is not null or s.rating2 is not null or s.comments is not null or s.comment2 is not null
+                or (s.starts_at is not null and s.starts_at <= now() + interval '12 hours')) end);
+end $$;
+grant execute on function public_my_booking(uuid, text, text) to anon, authenticated;
