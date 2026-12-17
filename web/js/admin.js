@@ -115,7 +115,7 @@ async function loadCycle() {
     q(sb.from("applicant_scores").select("*").eq("cycle_id", id)),
     q(sb.from("slots").select("*").eq("cycle_id", id).order("starts_at", { nullsFirst: false })),
     q(sb.from("reviews").select("*, applicants!inner(cycle_id)").eq("applicants.cycle_id", id)),
-    q(sb.from("outbox").select("*, applicants!inner(cycle_id, first_name, last_name)").eq("applicants.cycle_id", id).order("created_at", { ascending: false })),
+    q(sb.from("outbox").select("*, applicants!inner(cycle_id, first_name, last_name, track, team)").eq("applicants.cycle_id", id).order("created_at", { ascending: false })),
     q(sb.from("calendar_events").select("*").eq("cycle_id", id).order("starts_at")),
     // tolerant: before 002_screening.sql is run, the table doesn't exist yet and screening just shows as empty
     sb.from("screen_assignments").select("applicant_id, member_id, applicants!inner(cycle_id)").eq("applicants.cycle_id", id).then(({ data }) => data || []),
@@ -166,7 +166,7 @@ function render() {
 }
 function renderInner() {
   const r = route();
-  const pend = S.outbox.filter((o) => o.status === "pending").length;
+  const pend = S.outbox.filter((o) => ["pending", "approved", "failed"].includes(o.status)).length;
   const unm = S.events.filter((e) => e.status === "unmatched").length;
   const todo = S.me ? S.assign.filter((x) => x.member_id === S.me.id && A(x.applicant_id)?.stage === "Applied" && !myVote(x.applicant_id)).length : 0;
   const badge = (k) => (k === "outbox" ? pend : k === "interviews" ? unm : k === "screening" ? todo : 0);
@@ -511,11 +511,11 @@ function vInterviews() {
     const a = A(s.applicant_id), ev = eventFor(s.id);
     return `<tr>
       <td class="n">${s.starts_at ? esc(fmtTime(s.starts_at)) : "–"}</td><td>${esc(s.room || "")}</td>
-      <td>${a ? `<a href="#" data-open="${esc(a.id)}"><b>${esc(fullName(a))}</b></a>${tag(a.track)}` : '<span class="mute">Nobody</span>'}<div class="mute small">${ev ? "Booked on Google Calendar" : "Added by hand"}</div></td>
+      <td>${a ? `<a href="#" data-open="${esc(a.id)}"><b>${esc(fullName(a))}</b></a>${tag(a.track)}` : '<span class="chip">Open</span> <span class="mute small">not booked yet</span>'}${ev ? '<div class="mute small">Booked on Google Calendar</div>' : ""}</td>
       <td><select data-s="${esc(s.id)}" data-f="exec_id" aria-label="Exec">${memberOpts(s.exec_id)}</select></td>
       <td><select data-s="${esc(s.id)}" data-f="shadow_id" aria-label="Shadow">${memberOpts(s.shadow_id)}</select></td>
       <td><input type="number" min="0" max="10" step="0.25" inputmode="decimal" style="width:5.5em" data-s="${esc(s.id)}" data-f="rating" value="${esc(s.rating ?? "")}" aria-label="Rating"></td>
-      <td>${!ev && s.rating == null && !s.comments ? `<button class="btn s" type="button" data-del="${esc(s.id)}">Remove</button>` : ""}</td></tr>`;
+      <td>${!ev && s.rating == null && !s.comments ? `<span class="row">${a ? `<button class="btn s" type="button" data-free="${esc(s.id)}">Free up</button>` : ""}<button class="btn s" type="button" data-del="${esc(s.id)}">Delete</button></span>` : ""}</td></tr>`;
   };
   const head = `<thead><tr><th>Time</th><th>Room</th><th>Candidate</th><th>Exec</th><th>Shadow</th><th>Rating /10</th><th></th></tr></thead>`;
   const evRow = (e) => `<tr><td class="n">${esc(fmtWhen(e.starts_at))}</td>
@@ -524,17 +524,34 @@ function vInterviews() {
       <td><select data-link="${esc(e.id)}" aria-label="Who is this?"><option value="">Who is this?</option>${byName.map((c) => `<option value="${esc(c.id)}" ${c.id === e.applicant_id ? "selected" : ""}>${esc(label(c))} (${esc(c.stage)})</option>`).join("")}</select></td>
       <td><button class="btn s" type="button" data-ign="${esc(e.id)}">Not an interview</button></td></tr>`;
   view.innerHTML = `<div class="bar"><div class="seg" role="group" aria-label="Round">${[["R1", "Round 1 · behavioral"], ["R2", "Round 2 · case"]].map(([k, l]) => `<button type="button" data-round="${k}" aria-pressed="${R === k}">${l}</button>`).join("")}</div>${trackSeg()}<input type="search" id="q" placeholder="Search candidate" aria-label="Search" value="${esc(S.ui.q)}"></div>
-    ${syncLine()}
+    ${S.events.length || lastSync() ? syncLine() : ""}
+    <div class="panel booklink"><h3>Booking link for ${R === "R1" ? "round 1" : "round 2"}</h3>
+      <p class="small">Candidates in ${stage} open this link, enter the email they applied with and pick an open time. They see only times (and the room once booked), never who's interviewing. The invite email in Outbox already includes it.</p>
+      <p class="row"><code class="secret" style="flex:1 1 300px">${esc(bookUrl(R))}</code><button class="btn s" type="button" id="cpBook">Copy link</button><a class="btn s" href="${esc(bookUrl(R))}" target="_blank" rel="noopener" style="text-decoration:none;padding-top:8px">Preview</a></p>
+      <p class="small mute">${list.filter((s) => !s.applicant_id && s.starts_at && new Date(s.starts_at) > Date.now()).length} open · ${list.filter((s) => s.applicant_id).length} booked</p></div>
     ${unm.length ? `<div class="panel alert"><h3>${unm.length} booking${unm.length === 1 ? "" : "s"} we couldn't match</h3>
       <p class="small">These people booked a ${R === "R1" ? "round 1" : "round 2"} time on Google Calendar, but their email and name didn't match anyone imported. Pick who each one is, or mark it as not an interview.</p>
       <div class="scroll"><table class="stack"><thead><tr><th>When</th><th>Booked by</th><th>Event</th><th>Candidate</th><th></th></tr></thead><tbody>${unm.map(evRow).join("")}</tbody></table></div></div>` : ""}
     ${unmOther ? `<p class="small warn">${unmOther} unmatched booking${unmOther === 1 ? "" : "s"} in the other round.</p>` : ""}
-    ${waiting.length ? `<div class="note"><b>${waiting.length} in ${stage} haven't booked yet:</b> ${waiting.map((a) => `<a href="#" data-open="${esc(a.id)}">${esc(fullName(a))}</a>`).join(", ")}.${S.cur[R === "R1" ? "r1_booking_url" : "r2_booking_url"] ? ` <button class="btn s" type="button" id="cpLink">Copy booking link</button>` : ""}</div>` : ""}
+    ${waiting.length ? `<div class="note"><b>${waiting.length} in ${stage} haven't booked yet:</b> ${waiting.map((a) => `<a href="#" data-open="${esc(a.id)}">${esc(fullName(a))}</a>`).join(", ")}.</div>` : ""}
     ${cancelled.length ? `<p class="small mute">Cancelled on Google Calendar: ${cancelled.map((e) => esc(`${fullName(A(e.applicant_id) || { first_name: e.guest_name || "", last_name: "" })} (${fmtWhen(e.starts_at)})`)).join(", ")}.</p>` : ""}
-    ${days.map((d) => { const ds = timed.filter((s) => dayKey(s.starts_at) === d); return `<h2 class="day">${esc(fmtDay(ds[0].starts_at))} <span class="mute small">${ds.length} interview${ds.length === 1 ? "" : "s"}</span></h2><table class="stack">${head}<tbody>${ds.map(row).join("")}</tbody></table>`; }).join("") || `<p class="mute">No ${R === "R1" ? "round 1" : "round 2"} interviews yet. They appear here as candidates book on Google Calendar.</p>`}
+    ${days.map((d) => { const ds = timed.filter((s) => dayKey(s.starts_at) === d); return `<h2 class="day">${esc(fmtDay(ds[0].starts_at))} <span class="mute small">${ds.length} interview${ds.length === 1 ? "" : "s"}</span></h2><table class="stack">${head}<tbody>${ds.map(row).join("")}</tbody></table>`; }).join("") || `<p class="mute">No ${R === "R1" ? "round 1" : "round 2"} times yet. Add open times below, then send the invites from Outbox.</p>`}
     ${list.some((s) => !s.starts_at) ? `<h2 class="day">No time recorded</h2><table class="stack">${head}<tbody>${list.filter((s) => !s.starts_at).map(row).join("")}</tbody></table>` : ""}
+    <div class="panel"><h3>Add open times</h3>
+      <p class="mute small">Makes a ${R === "R1" ? "round 1" : "round 2"} time for every room in each time block. Candidates can book them right away. You can change the interviewer on any row after.</p>
+      <div class="grid">
+        <label>Day<input id="gDay" type="date"></label>
+        <label>From<input id="gFrom" type="time" value="18:00"></label>
+        <label>Until<input id="gTo" type="time" value="21:00"></label>
+        <label>Interview length (min)<input id="gLen" type="number" min="5" value="${R === "R1" ? 25 : 35}"></label>
+        <label>Break between (min)<input id="gGap" type="number" min="0" value="5"></label>
+        <label>Rooms (comma between)<input id="gRooms" placeholder="Nelson 1230, Nelson 1231"></label>
+        <label>Exec<select id="gExec">${memberOpts(null)}</select></label>
+        <label>Shadow<select id="gShadow">${memberOpts(null)}</select></label>
+      </div>
+      <p class="row"><button class="btn p" type="button" id="gGo">Add times</button><span id="gMsg" class="small mute"></span></p></div>
     <div class="panel"><h3>Add an interview by hand</h3>
-      <p class="mute small">For someone who booked another way. Calendar bookings show up on their own.</p>
+      <p class="mute small">For someone who set a time with you another way.</p>
       <div class="grid">
         <label>Candidate<select id="hWho"><option value="">Choose</option>${byName.filter((c) => !slotFor(c.id, R)).map((c) => `<option value="${esc(c.id)}">${esc(label(c))} (${esc(c.stage)})</option>`).join("")}</select></label>
         <label>Date and time<input id="hWhen" type="datetime-local"></label>
@@ -553,7 +570,31 @@ function vInterviews() {
   }));
   $$("[data-ign]", view).forEach((b) => (b.onclick = async () => { await q(sb.rpc("ignore_calendar_event", { p_event: b.dataset.ign, p_ignore: true })); await loadCycle(); }));
   $$("[data-unign]", view).forEach((b) => (b.onclick = async () => { await q(sb.rpc("ignore_calendar_event", { p_event: b.dataset.unign, p_ignore: false })); await loadCycle(); }));
-  $("#cpLink") && ($("#cpLink").onclick = () => copy(S.cur[R === "R1" ? "r1_booking_url" : "r2_booking_url"], "Booking link copied"));
+  $("#cpBook").onclick = () => copy(bookUrl(R), "Booking link copied");
+  $$("[data-free]", view).forEach((b) => (b.onclick = async () => {
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Click again to free"; return; }
+    await q(sb.from("slots").update({ applicant_id: null }).eq("id", b.dataset.free)); await loadCycle(); toast("Time is open again");
+  }));
+  const plan = () => {
+    const day = $("#gDay").value, from = $("#gFrom").value, to = $("#gTo").value;
+    const len = Number($("#gLen").value) || 25, gap = Math.max(0, Number($("#gGap").value) || 0);
+    const rooms = $("#gRooms").value.split(",").map((x) => x.trim()).filter(Boolean);
+    if (!day || !from || !to) return { err: "Pick a day and a time range" };
+    const start = new Date(`${day}T${from}`), end = new Date(`${day}T${to}`);
+    if (!(end > start)) return { err: "Until must be after From" };
+    const rows = [];
+    for (let t = start; +t + len * 6e4 <= +end; t = new Date(+t + (len + gap) * 6e4))
+      for (const room of rooms.length ? rooms : [null])
+        rows.push({ cycle_id: S.cur.id, round: R, starts_at: t.toISOString(), minutes: len, room, exec_id: $("#gExec").value || null, shadow_id: $("#gShadow").value || null });
+    return { rows, n: rows.length / (rooms.length || 1), rooms: rooms.length || 1 };
+  };
+  ["gDay", "gFrom", "gTo", "gLen", "gGap", "gRooms"].forEach((k) => ($("#" + k).oninput = () => { const p = plan(); $("#gMsg").textContent = p.err ? "" : `${p.rows.length} time${p.rows.length === 1 ? "" : "s"} (${p.n} per room × ${p.rooms} room${p.rooms === 1 ? "" : "s"})`; }));
+  $("#gGo").onclick = async () => {
+    const p = plan(); if (p.err) { toast(p.err); return; }
+    if (!p.rows.length) { toast("No interview fits in that range"); return; }
+    $("#gGo").disabled = true;
+    await q(sb.from("slots").insert(p.rows)); await loadCycle(); toast(`Added ${p.rows.length} open times`);
+  };
   $("#hGo").onclick = () => addByHand($("#hWho").value, R, $("#hWhen").value, $("#hRoom").value, $("#hMin").value);
   bindCommon();
 }
@@ -610,44 +651,102 @@ async function copy(text, msg) {
 }
 
 /* ============================== outbox ============================== */
+// Emails go out the way the club already sends them: from an exec's own NC State Gmail,
+// To the club inbox, with candidates in BCC (stops them landing in spam). One BCC email per template and track.
+// The app's own booking page. Candidates enter their email there and pick an open time.
+const bookUrl = (R, c = S.cur) => (c ? new URL(`book.html?c=${c.id}&r=${R}`, location.href.split("#")[0]).href : "");
+const MAIL_TO = () => S.settings.mail_to || "ncsu@180dc.org";
+const MAIL_FROM = () => S.settings.mail_from || S.me?.email || "";
+function batchText(t, key, track) {
+  const c = S.cur || {};
+  const tpl = S.templates.find((x) => x.key === key);
+  const fill = (x) => String(x || "")
+    .replace(/Hi \{\{First\}\},/g, "Hi there,").replace(/\{\{First\}\}|\{\{Name\}\}/g, "there")
+    .replace(/\{\{Track\}\}/g, track || "").replace(/\{\{Team\}\}/g, "your client team").replace(/\{\{Cycle\}\}/g, c.name || "")
+    .replace(/\{\{Club\}\}/g, S.settings.club_name || "180 Degrees Consulting NC State")
+    .replace(/\{\{R1BookingLink\}\}|\{\{BookingLink\}\}/g, c.r1_booking_url || bookUrl("R1", c))
+    .replace(/\{\{R2BookingLink\}\}/g, c.r2_booking_url || bookUrl("R2", c));
+  return { subject: fill(tpl?.subject), body: fill(tpl?.body) };
+}
+function batches() {
+  const open = S.outbox.filter((o) => o.status === "pending" || o.status === "approved" || o.status === "failed");
+  const out = [];
+  open.forEach((o) => {
+    const track = o.applicants?.track || "";
+    const id = `${o.template_key}|${track}`;
+    let b = out.find((x) => x.id === id);
+    if (!b) out.push((b = { id, key: o.template_key, track, items: [] }));
+    b.items.push(o);
+  });
+  const order = S.templates.map((t) => t.key);
+  return out.sort((x, y) => order.indexOf(x.key) - order.indexOf(y.key) || x.track.localeCompare(y.track));
+}
+const gmailUrl = (from, to, bcc, subject, body) => "https://mail.google.com/mail/?" + (from ? `authuser=${encodeURIComponent(from)}&` : "") +
+  `view=cm&fs=1&to=${encodeURIComponent(to)}&bcc=${encodeURIComponent(bcc.join(","))}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+const chunk = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
+
 function vOutbox() {
-  const box = S.ui.box;
-  const counts = Object.fromEntries(["pending", "approved", "sent", "failed", "skipped"].map((s) => [s, S.outbox.filter((o) => o.status === s).length]));
-  const list = S.outbox.filter((o) => o.status === box);
-  const label = (k) => S.templates.find((t) => t.key === k)?.label || k;
-  view.innerHTML = `<div class="bar"><div class="seg" role="group" aria-label="Status">${[["pending", "Needs approval"], ["approved", "Ready to send"], ["sent", "Sent"], ["failed", "Failed"], ["skipped", "Skipped"]].map(([k, l]) => `<button type="button" data-box="${k}" aria-pressed="${box === k}">${l} (${counts[k]})</button>`).join("")}</div></div>
-    <p class="mute small">${box === "pending" ? "Decisions in the active cycle queue an email here (invites include the Google Calendar booking link). Check them, edit if needed, then approve. Sending needs the club Gmail set up (see the README); until then, use Skip." : box === "approved" ? "Approved emails go out when you click Send now, or automatically if the scheduled job is set up." : ""}</p>
-    ${box === "pending" && list.length ? `<p class="row"><button class="btn s" type="button" id="selAll">Select all</button><button class="btn p s" type="button" id="approve">Approve selected</button><button class="btn s" type="button" id="skip">Skip selected</button></p>` : ""}
-    ${box === "approved" && list.length ? `<p><button class="btn p" type="button" id="send">Send ${list.length} now</button></p>` : ""}
-    ${list.map((o) => `<div class="mail"><div class="row">${box === "pending" ? `<input type="checkbox" data-pick="${esc(o.id)}" aria-label="Select">` : ""}
-        <b>${esc(o.applicants.first_name + " " + o.applicants.last_name)}</b><span class="mute small">${esc(label(o.template_key))} · ${esc(o.to_email)}${o.sent_at ? " · sent " + esc(fmtWhen(o.sent_at)) : ""}</span>
-        ${box === "failed" ? `<button class="btn s" type="button" data-retry="${esc(o.id)}">Retry</button>` : ""}${box === "skipped" ? `<button class="btn s" type="button" data-retry="${esc(o.id)}">Move to ready</button>` : ""}</div>
-        ${o.error ? `<p class="small" style="color:var(--redink)">${esc(o.error)}</p>` : ""}
-        <details><summary class="small">${esc(o.subject)}</summary>
-        ${box === "pending" ? `<label class="small" style="margin-top:8px">Subject<input data-edit="${esc(o.id)}" data-f="subject" value="${esc(o.subject)}"></label><label class="small" style="margin-top:8px">Body<textarea data-edit="${esc(o.id)}" data-f="body" rows="8">${esc(o.body)}</textarea></label>` : `<pre>${esc(o.body)}</pre>`}
-        </details></div>`).join("") || '<p class="mute">Nothing here.</p>'}`;
+  const box = S.ui.box === "sent" || S.ui.box === "skipped" ? S.ui.box : "send";
+  const BS = batches();
+  const nOpen = BS.reduce((t, b) => t + b.items.length, 0);
+  const tlabel = (k) => S.templates.find((t) => t.key === k)?.label || k;
+  S.ui.bt = S.ui.bt || {};
+  const tabs = [["send", `To send (${nOpen})`], ["sent", `Sent (${S.outbox.filter((o) => o.status === "sent").length})`], ["skipped", `Skipped (${S.outbox.filter((o) => o.status === "skipped").length})`]];
+  const head = `<div class="bar"><div class="seg" role="group" aria-label="Status">${tabs.map(([k, l]) => `<button type="button" data-box="${k}" aria-pressed="${box === k}">${l}</button>`).join("")}</div></div>`;
+  if (box !== "send") {
+    const list = S.outbox.filter((o) => o.status === box);
+    view.innerHTML = head + (list.map((o) => `<div class="mail"><div class="row"><b>${esc(o.applicants.first_name + " " + o.applicants.last_name)}</b>
+      <span class="mute small">${esc(tlabel(o.template_key))} · ${esc(o.to_email)}${o.sent_at ? " · sent " + esc(fmtWhen(o.sent_at)) : ""}</span>
+      <button class="btn s" type="button" data-back="${esc(o.id)}">Move back to To send</button></div></div>`).join("") || '<p class="mute">Nothing here.</p>');
+    $$("[data-box]", view).forEach((b) => (b.onclick = () => { S.ui.box = b.dataset.box; keepUI(); render(); }));
+    $$("[data-back]", view).forEach((b) => (b.onclick = () => setOut([b.dataset.back], "pending")));
+    return;
+  }
+  view.innerHTML = head + `
+    <p class="small">Each card is one email, sent like you always have: from <b>${esc(MAIL_FROM() || "your NC State Gmail")}</b> to <b>${esc(MAIL_TO())}</b>, with the candidates in BCC.
+    <b>Open in Gmail</b> fills in a draft. Check it, press Send in Gmail, then come back and click <b>Mark as sent</b>.${MAIL_FROM() ? "" : ' <span class="mute">Set the sending account in Settings → Email.</span>'}</p>
+    ${BS.map((b) => {
+      const t = S.ui.bt[b.id] || batchText(null, b.key, b.track);
+      const to = b.items.filter((o) => !(S.ui.bx || {})[o.id]);
+      const parts = chunk(to.map((o) => o.to_email), 80);
+      return `<div class="panel batch" data-b="${esc(b.id)}"><h3>${esc(tlabel(b.key))}${b.track ? " " + tag(b.track) : ""} <span class="mute small">${to.length} recipient${to.length === 1 ? "" : "s"}</span></h3>
+        <label class="small">Subject<input data-bs="${esc(b.id)}" value="${esc(t.subject)}"></label>
+        <label class="small" style="margin-top:8px">Body<textarea data-bb="${esc(b.id)}" rows="9">${esc(t.body)}</textarea></label>
+        <details class="small" style="margin-top:8px"><summary>BCC: ${to.length} candidate${to.length === 1 ? "" : "s"} (untick to leave someone out)</summary>
+          <div class="rgrid" style="margin-top:6px">${b.items.map((o) => `<label class="row small" style="font-weight:400"><input type="checkbox" data-bx="${esc(o.id)}" ${(S.ui.bx || {})[o.id] ? "" : "checked"}> ${esc(o.applicants.first_name + " " + o.applicants.last_name)} <span class="mute">${esc(o.to_email)}</span></label>`).join("")}</div></details>
+        <p class="row" style="margin-top:10px">${parts.map((p, i) => `<button class="btn p s" type="button" data-gm="${esc(b.id)}" data-part="${i}" ${p.length ? "" : "disabled"}>Open in Gmail${parts.length > 1 ? ` (part ${i + 1} of ${parts.length})` : ""}</button>`).join("") || '<button class="btn p s" type="button" disabled>Open in Gmail</button>'}
+          <button class="btn s" type="button" data-cp="${esc(b.id)}" ${to.length ? "" : "disabled"}>Copy BCC list</button>
+          <button class="btn s" type="button" data-done="${esc(b.id)}" ${to.length ? "" : "disabled"}>Mark ${to.length} as sent</button>
+          <button class="btn s" type="button" data-skipb="${esc(b.id)}">Skip</button></p></div>`;
+    }).join("") || '<p class="mute">Nothing to send. Invites and declines show up here when someone is advanced or cut in the active cycle.</p>'}`;
   $$("[data-box]", view).forEach((b) => (b.onclick = () => { S.ui.box = b.dataset.box; keepUI(); render(); }));
-  const picked = () => $$("[data-pick]:checked", view).map((c) => c.dataset.pick);
-  $("#selAll") && ($("#selAll").onclick = () => $$("[data-pick]", view).forEach((c) => (c.checked = true)));
-  $("#approve") && ($("#approve").onclick = () => setOut(picked(), "approved"));
-  $("#skip") && ($("#skip").onclick = () => setOut(picked(), "skipped"));
-  $$("[data-retry]", view).forEach((b) => (b.onclick = () => setOut([b.dataset.retry], "approved")));
-  $$("[data-edit]", view).forEach((el) => (el.onchange = () => q(sb.from("outbox").update({ [el.dataset.f]: el.value }).eq("id", el.dataset.edit))));
-  $("#send") && ($("#send").onclick = sendNow);
+  const cur = (id) => S.ui.bt[id] || batchText(null, BS.find((b) => b.id === id).key, BS.find((b) => b.id === id).track);
+  const keep = (id) => (S.ui.bt[id] = { subject: $(`[data-bs="${id}"]`, view).value, body: $(`[data-bb="${id}"]`, view).value });
+  $$("[data-bs],[data-bb]", view).forEach((el) => (el.oninput = () => keep(el.dataset.bs || el.dataset.bb)));
+  $$("[data-bx]", view).forEach((cb) => (cb.onchange = () => { S.ui.bx = S.ui.bx || {}; S.ui.bx[cb.dataset.bx] = !cb.checked; render(); }));
+  const pick = (id) => BS.find((b) => b.id === id).items.filter((o) => !(S.ui.bx || {})[o.id]);
+  $$("[data-gm]", view).forEach((btn) => (btn.onclick = () => {
+    const id = btn.dataset.gm, t = cur(id);
+    const part = chunk(pick(id).map((o) => o.to_email), 80)[Number(btn.dataset.part)];
+    window.open(gmailUrl(MAIL_FROM(), MAIL_TO(), part, t.subject, t.body), "_blank", "noopener");
+  }));
+  $$("[data-cp]", view).forEach((btn) => (btn.onclick = () => copy(pick(btn.dataset.cp).map((o) => o.to_email).join(", "), "BCC list copied")));
+  $$("[data-done]", view).forEach((btn) => (btn.onclick = async () => {
+    if (btn.dataset.sure !== "1") { btn.dataset.sure = "1"; btn.textContent = "Sent it in Gmail? Click again"; return; }
+    const ids = pick(btn.dataset.done).map((o) => o.id);
+    await q(sb.from("outbox").update({ status: "sent", sent_at: new Date().toISOString(), error: null }).in("id", ids));
+    delete S.ui.bt[btn.dataset.done]; await loadCycle(); toast(`Marked ${ids.length} as sent`);
+  }));
+  $$("[data-skipb]", view).forEach((btn) => (btn.onclick = async () => {
+    if (btn.dataset.sure !== "1") { btn.dataset.sure = "1"; btn.textContent = "Click again to skip this email"; return; }
+    await setOut(pick(btn.dataset.skipb).map((o) => o.id), "skipped");
+  }));
 }
 async function setOut(ids, status) {
   if (!ids.length) { toast("Select at least one email"); return; }
   await q(sb.from("outbox").update({ status, error: null }).in("id", ids));
   await loadCycle();
 }
-async function sendNow() {
-  const b = $("#send"); b.disabled = true; b.textContent = "Sending…";
-  const { data, error } = await sb.functions.invoke("send-email", { body: {} });
-  if (error) toast("Could not send: " + errText(error));
-  else toast(`Sent ${data.sent}${data.failed ? `, ${data.failed} failed` : ""}${data.more ? ". Click again for the rest" : ""}`);
-  await loadCycle();
-}
-
 /* ============================== settings ============================== */
 function vSettings() {
   const c = S.cur, ad = isAdmin(), dis = ad ? "" : "disabled";
@@ -662,22 +761,29 @@ function vSettings() {
       <label>Case weight<input id="cW2" type="number" step="0.05" min="0" max="1" value="${esc(c.w_r2)}" ${dis}></label></div>
     <label style="margin-top:12px">Client teams (one per line)<textarea id="cTeams" ${dis}>${esc((c.teams || []).join("\n"))}</textarea></label>
 
-    <h2 class="sec">Google Calendar</h2>
-    <p class="mute small">Candidates book on your Google Calendar booking pages. Bookings sync here every 10 minutes and become interviews.</p>
-    <div class="grid">
-      <label>Round 1 booking page link<input id="cU1" type="url" placeholder="https://calendar.app.google/…" value="${esc(c.r1_booking_url || "")}" ${dis}></label>
-      <label>Round 2 booking page link<input id="cU2" type="url" placeholder="https://calendar.app.google/…" value="${esc(c.r2_booking_url || "")}" ${dis}></label>
+    <h2 class="sec">Interview booking</h2>
+    <p class="mute small">Candidates book on the app's own page: they enter the email they applied with and pick an open time you added on the Interviews tab. The invite emails include these links.</p>
+    <p class="small">Round 1: <code class="secret">${esc(bookUrl("R1", c))}</code></p>
+    <p class="small">Round 2: <code class="secret">${esc(bookUrl("R2", c))}</code></p>
+    <details class="small"><summary>Use a different booking link instead (Google Calendar, SignUpGenius…)</summary>
+    <div class="grid" style="margin-top:8px">
+      <label>Round 1 booking link<input id="cU1" type="url" placeholder="Leave empty to use the app's page" value="${esc(c.r1_booking_url || "")}" ${dis}></label>
+      <label>Round 2 booking link<input id="cU2" type="url" placeholder="Leave empty to use the app's page" value="${esc(c.r2_booking_url || "")}" ${dis}></label>
       <label>Round 1 event titles contain<input id="cM1" value="${esc(c.r1_match)}" ${dis}></label>
       <label>Round 2 event titles contain<input id="cM2" value="${esc(c.r2_match)}" ${dis}></label>
     </div>
-    <p class="mute small">Separate words with commas; whole words only. Events whose title matches neither are ignored, so personal events never come in. Round 2 is checked first.</p>
+    <p class="mute small">The event title words are only for the optional Google Calendar sync (see the README).</p></details>
     ${ad ? '<p><button class="btn p" type="button" id="cSave">Save cycle</button></p>' : ""}
-    <div class="panel"><h3>Sync status</h3>
+    <details class="small"><summary>Google Calendar sync (optional)</summary><div class="panel"><h3>Sync status</h3>
       ${ls ? `<p class="small">Last sync ${esc(ago(ls.at))} from ${esc(ls.calendar || "")} into ${esc(ls.cycle || "")}: ${ls.matched} matched, ${ls.unmatched} need a match, ${ls.cancelled} cancelled, ${ls.skipped} other events ignored.</p>` : '<p class="small">Never synced yet.</p>'}
       ${ad ? `<p class="small">The Apps Script needs this sync secret (see <code>google/CalendarSync.gs</code> and the README). Treat it like a password.</p>
         <p class="row"><button class="btn s" type="button" id="showSec">${S.secret ? "Hide" : "Show"} sync secret</button>${S.secret ? `<code class="secret">${esc(S.secret)}</code><button class="btn s" type="button" id="cpSec">Copy</button><button class="btn s" type="button" id="rotSec">Make a new one</button>` : ""}</p>` : ""}
-    </div>` : ""}
-    ${ad ? `<div class="panel"><h3>Club name in emails</h3><div class="row"><input id="sClub" value="${esc(S.settings.club_name || "")}" style="flex:1 1 220px;width:auto"><button class="btn s" type="button" id="sSave">Save</button></div></div>` : ""}
+    </div></details>` : ""}
+    ${ad ? `<div class="panel"><h3>Email</h3><p class="mute small">Emails are sent from an exec's own NC State Gmail, to the club inbox, with candidates in BCC. Outbox opens the draft in that Gmail account.</p>
+      <div class="grid"><label>Club name in emails<input id="sClub" value="${esc(S.settings.club_name || "")}"></label>
+      <label>Send from (Gmail account)<input id="sFrom" type="email" placeholder="you@ncsu.edu" value="${esc(S.settings.mail_from || "")}"></label>
+      <label>To (club inbox)<input id="sTo" type="email" value="${esc(S.settings.mail_to || "ncsu@180dc.org")}"></label></div>
+      <p><button class="btn s" type="button" id="sSave">Save</button></p></div>` : ""}
    </div>
    <div>
     <h2 class="sec" style="margin-top:0">Roster</h2>
@@ -717,7 +823,8 @@ function vSettings() {
   bindCycles(ad);
   if (ad) {
     $("#sSave").onclick = async () => {
-      await q(sb.from("app_settings").upsert([{ key: "club_name", value: $("#sClub").value.trim() }]));
+      await q(sb.from("app_settings").upsert([{ key: "club_name", value: $("#sClub").value.trim() },
+        { key: "mail_from", value: $("#sFrom").value.trim().toLowerCase() }, { key: "mail_to", value: $("#sTo").value.trim().toLowerCase() || "ncsu@180dc.org" }]));
       await reloadAll("Saved");
     };
     $("#nmGo").onclick = async () => {
@@ -887,7 +994,7 @@ function drawer(id, keepScroll) {
   $$("[data-dec]", dlg).forEach((b) => (b.onclick = async () => {
     await updApp(id, { [b.dataset.dec]: b.dataset.v || null });
     const n = S.outbox.filter((o) => o.applicant_id === id && o.status === "pending").length;
-    if (n && b.dataset.v) toast("Decision saved. An email is waiting for approval in Outbox.");
+    if (n && b.dataset.v) toast("Decision saved. The email is waiting in Outbox.");
   }));
   $$("[data-iv]", dlg).forEach((el) => (el.onchange = () => updSlot(el.dataset.iv, { [el.dataset.f]: el.dataset.f === "rating" ? num(el.value) : el.value.trim() || null })));
   $$("[data-hadd]", dlg).forEach((b) => (b.onclick = () => { const R = b.dataset.hadd; addByHand(id, R, $(`[data-hw="${R}"]`, dlg).value, $(`[data-hr="${R}"]`, dlg).value, R === "R1" ? 25 : 35); }));
