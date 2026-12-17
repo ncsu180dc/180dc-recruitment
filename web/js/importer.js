@@ -79,11 +79,14 @@ export function guessMap(headers, rows, remembered = {}) {
     const g = guessField(h, rows.slice(0, 50).map((r) => r[k]));
     return remembered[h] && remembered[h] !== "answer" ? remembered[h] : g;
   });
+  // A column titled "NC State email" (or ncsu / Unity ID email) is always the email, even if an older import picked another column.
+  const nc = headers.findIndex((h) => /(nc ?state|ncsu|unity).*(email|address)/i.test(h));
+  if (nc >= 0 && map[nc] !== "email") { map.forEach((f, k) => { if (f === "email") map[k] = "personal_email"; }); map[nc] = "email"; }
   const emailCols = map.map((f, k) => (f === "email" ? k : -1)).filter((k) => k >= 0);
   if (emailCols.length > 1) {
     const byHeader = emailCols.find((k) => /(nc ?state|ncsu|unity)/i.test(headers[k]));
     const keep = byHeader ?? emailCols[0];
-    emailCols.forEach((k) => { if (k !== keep && !remembered[headers[k]]) map[k] = "personal_email"; });
+    emailCols.forEach((k) => { if (k !== keep && (byHeader != null || !remembered[headers[k]])) map[k] = "personal_email"; });
   }
   if (!map.includes("email")) { const k = map.indexOf("personal_email"); if (k >= 0) map[k] = "email"; }
   const seen = new Set();

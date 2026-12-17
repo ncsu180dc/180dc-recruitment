@@ -197,7 +197,7 @@ function vHome() {
   const myIv = upcoming.filter((s) => s.exec_id === me.id || s.shadow_id === me.id);
   const openTimes = S.slots.filter((s) => !s.applicant_id && s.starts_at && +new Date(s.starts_at) > now).length;
   const notBooked = ["R1", "R2"].map((R) => S.apps.filter((a) => a.stage === (R === "R1" ? "Round 1" : "Round 2") && !slotFor(a.id, R)).length);
-  const toRate = S.slots.filter((s) => s.applicant_id && s.starts_at && +new Date(s.starts_at) < now && s.rating == null && (s.exec_id === me.id || s.shadow_id === me.id));
+  const toRate = S.slots.filter((s) => s.applicant_id && s.starts_at && +new Date(s.starts_at) < now && ((s.exec_id === me.id && s.rating == null) || (s.shadow_id === me.id && s.rating2 == null)));
   // email + decisions
   const emails = S.outbox.filter((o) => ["pending", "approved", "failed"].includes(o.status)).length;
   const voted = (appId, mid) => S.reviews.some((r) => r.applicant_id === appId && r.member_id === mid && r.vote);
@@ -563,10 +563,10 @@ function vInterviews() {
       <td>${a ? `<a href="#" data-open="${esc(a.id)}"><b>${esc(fullName(a))}</b></a>${tag(a.track)}` : '<span class="chip">Open</span> <span class="mute small">not booked yet</span>'}${ev ? '<div class="mute small">Booked on Google Calendar</div>' : ""}</td>
       <td><select data-s="${esc(s.id)}" data-f="exec_id" aria-label="Interviewer 1">${ivOpts(s.exec_id)}</select></td>
       <td><select data-s="${esc(s.id)}" data-f="shadow_id" aria-label="Interviewer 2">${ivOpts(s.shadow_id)}</select></td>
-      <td><input type="number" min="0" max="10" step="0.25" inputmode="decimal" style="width:5.5em" data-s="${esc(s.id)}" data-f="rating" value="${esc(s.rating ?? "")}" aria-label="Rating"></td>
-      <td>${!ev && s.rating == null && !s.comments ? `<span class="row">${a ? `<button class="btn s" type="button" data-free="${esc(s.id)}">Free up</button>` : ""}<button class="btn s" type="button" data-del="${esc(s.id)}">Delete</button></span>` : ""}</td></tr>`;
+      <td><span class="row" style="flex-wrap:nowrap;gap:6px"><input type="number" min="0" max="10" step="0.25" inputmode="decimal" style="width:4.8em" data-s="${esc(s.id)}" data-f="rating" value="${esc(s.rating ?? "")}" aria-label="Interviewer 1 rating"><input type="number" min="0" max="10" step="0.25" inputmode="decimal" style="width:4.8em" data-s="${esc(s.id)}" data-f="rating2" value="${esc(s.rating2 ?? "")}" aria-label="Interviewer 2 rating"></span></td>
+      <td>${!ev && s.rating == null && s.rating2 == null && !s.comments ? `<span class="row">${a ? `<button class="btn s" type="button" data-free="${esc(s.id)}">Free up</button>` : ""}<button class="btn s" type="button" data-del="${esc(s.id)}">Delete</button></span>` : ""}</td></tr>`;
   };
-  const head = `<thead><tr><th>Time</th><th>Room</th><th>Candidate</th><th>Interviewer 1</th><th>Interviewer 2</th><th>Rating /10</th><th></th></tr></thead>`;
+  const head = `<thead><tr><th>Time</th><th>Room</th><th>Candidate</th><th>Interviewer 1</th><th>Interviewer 2</th><th>Ratings /10</th><th></th></tr></thead>`;
   const evRow = (e) => `<tr><td class="n">${esc(fmtWhen(e.starts_at))}</td>
       <td><b>${esc(e.guest_name || "No name")}</b><div class="mute small" style="overflow-wrap:anywhere">${esc(e.guest_email || "")}</div>${e.note ? `<div class="small warn">${esc(e.note)}</div>` : ""}</td>
       <td class="small mute">${esc(e.title || "")}</td>
@@ -613,7 +613,7 @@ function vInterviews() {
       <p><button class="btn p" type="button" id="hGo">Add ${R} interview</button></p></div>` : ""}
     ${ignored.length ? `<details class="small"><summary>${ignored.length} calendar event${ignored.length === 1 ? "" : "s"} marked as not an interview</summary>${ignored.map((e) => `<p>${esc(fmtWhen(e.starts_at))} · ${esc(e.guest_name || e.guest_email || "")} · ${esc(e.title || "")} <button class="btn s" type="button" data-unign="${esc(e.id)}">Undo</button></p>`).join("")}</details>` : ""}`;
   $$("[data-round]", view).forEach((b) => (b.onclick = () => { S.ui.round = b.dataset.round; keepUI(); render(); }));
-  $$("[data-s]", view).forEach((el) => (el.onchange = () => updSlot(el.dataset.s, { [el.dataset.f]: el.dataset.f === "rating" ? num(el.value) : el.value || null })));
+  $$("[data-s]", view).forEach((el) => (el.onchange = () => updSlot(el.dataset.s, { [el.dataset.f]: ["rating", "rating2"].includes(el.dataset.f) ? num(el.value) : el.value || null })));
   $$("[data-del]", view).forEach((b) => (b.onclick = async () => { await q(sb.from("slots").delete().eq("id", b.dataset.del)); await loadCycle(); }));
   $$("[data-link]", view).forEach((s) => (s.onchange = async () => {
     if (!s.value) return;
@@ -817,6 +817,11 @@ function vSettings() {
 
     <h2 class="sec">Interviews</h2>
     <label class="row small" style="font-weight:400"><input type="checkbox" id="cShadowIv" ${shadowIv() ? "checked" : ""} ${dis}> Shadows can be picked as interviewers this cycle (off: only exec and admins)</label>
+    <h2 class="sec">Interview questions</h2>
+    <p class="mute small">These show in each candidate's Round 1 / Round 2 tab with a notes box per question. One question per block, blank line between questions. Lines starting with "-" are what a good answer looks like. Start a question with "Extra:" if it's optional.</p>
+    <details class="small"><summary>Round 1 · behavioral questions</summary><textarea id="gR1" rows="16" ${dis}>${esc(guideText("R1"))}</textarea></details>
+    <details class="small"><summary>Round 2 · case questions ${guideText("R2") ? "" : "(none yet)"}</summary><textarea id="gR2" rows="10" ${dis} placeholder="Add case prompts or scoring areas here, same format.">${esc(guideText("R2"))}</textarea></details>
+    ${ad ? '<p><button class="btn s" type="button" id="gSave">Save questions</button></p>' : ""}
     <h2 class="sec">Interview booking</h2>
     <p class="mute small">Candidates book on the app's own page: they enter the email they applied with and pick an open time you added on the Interviews tab. The invite emails include these links.</p>
     <p class="small">Round 1: <code class="secret">${esc(bookUrl("R1", c))}</code></p>
@@ -868,6 +873,10 @@ function vSettings() {
         teams: $("#cTeams").value.split("\n").map((x) => x.trim()).filter(Boolean), r1_booking_url: url($("#cU1").value), r2_booking_url: url($("#cU2").value),
         r1_match: $("#cM1").value.trim() || "round 1", r2_match: $("#cM2").value.trim() || "round 2" }).eq("id", c.id));
       await reloadAll("Cycle saved");
+    };
+    $("#gSave").onclick = async () => {
+      await q(sb.from("app_settings").upsert([{ key: "guide:R1:" + c.id, value: $("#gR1").value.trim() }, { key: "guide:R2:" + c.id, value: $("#gR2").value.trim() }]));
+      await reloadAll("Interview questions saved");
     };
     $("#cShadowIv").onchange = async () => {
       await q(sb.from("app_settings").upsert([{ key: "shadow_interviews:" + c.id, value: $("#cShadowIv").checked ? "on" : "off" }]));
@@ -977,22 +986,97 @@ dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
 function decBtns(field, opts, cur) {
   return `<div class="dec"><span>Decision</span>${opts.map(([v, l, no]) => `<button type="button" class="${no ? "no" : ""}" data-dec="${field}" data-v="${esc(v)}" aria-pressed="${cur === v}">${l}</button>`).join("")}${cur ? `<button type="button" data-dec="${field}" data-v="" style="border-style:dashed">Clear</button>` : ""}</div>`;
 }
+// Interview guides, editable per cycle in Settings. Format: blocks split by a blank line;
+// first line is the question ("Extra:" in front = optional), lines starting with "-" are what a good answer looks like.
+const DEFAULT_GUIDE = {
+  R1: `Tell us about yourself and your background.
+- Big resume question: look at their resume beforehand
+- Good start to an elevator pitch
+- Gives relevant information
+
+We have read your application, but we want to hear from you directly: Why 180DC specifically?
+- Mission-driven impact
+- Mentions past deliverables
+- Wants to contribute
+- Personal/professional growth
+- Real-world experience
+- Creativity / calculated risks
+- Desire to see the value of their work
+
+You're on a team with three other Consultants and you're speaking with non-profit X, which expresses concerns over its supply chain management efforts. You are not interested in supply chain, nor have educational experience in supply chain. Your Project Leader is assigning meetings with the team to establish roles for each Consultant, and it appears that they may choose you to work on the supply chain deliverable. How would you approach this?
+- Asks the PL about a different deliverable, but not simply as a complaint: backs it up with their major, expertise in another area, or how it helps the team and client reach their strategic objectives
+- Understands that "I don't want to do supply chain" isn't a valid response to being assigned a supply chain deliverable
+- Is transparent with the PL about hesitancy in an unfamiliar area; understands asking for guidance is acceptable, even encouraged, rather than sweeping concerns under the rug
+- Is willing to take on the deliverable but will bring challenges to the PL and seek their support; understands the importance of communication
+
+Tell me about a time you needed to collect information and recommend a solution to a difficult problem.
+
+What do you believe are the biggest challenges facing nonprofits today? How would you address them?
+- Awareness of current challenges: relevant, specific ones such as funding shortages, volunteer retention, competition for donations, adapting to digital transformation
+- Critical thinking: thoughtful, practical solutions such as new fundraising strategies, partnerships, or technology for efficiency
+- Understands the nonprofit sector: mission-driven focus and reliance on community support
+- Passion for impact: genuinely cares about helping nonprofits
+
+Ask them about a couple of things on their resume or written application. (Make sure they aren't BS.)
+- Explains experiences thoughtfully
+
+Extra: Describe a situation where you took the initiative to learn a new skill or knowledge area. What motivated you, and what did you learn?
+
+Extra: What are your short and long-term goals?`,
+  R2: "",
+};
+const guideKey = (R) => `guide:${R}:${S.cur?.id || ""}`;
+const guideText = (R) => S.settings[guideKey(R)] ?? DEFAULT_GUIDE[R] ?? "";
+function parseGuide(text) {
+  return String(text || "").split(/\n\s*\n/).map((b) => b.split("\n").map((l) => l.trim()).filter(Boolean)).filter((l) => l.length).map((lines) => {
+    let q = lines[0], extra = false;
+    if (/^extra:\s*/i.test(q)) { extra = true; q = q.replace(/^extra:\s*/i, ""); }
+    return { q, extra, good: lines.slice(1).filter((l) => l.startsWith("-")).map((l) => l.replace(/^-\s*/, "")) };
+  });
+}
+const GUIDE_INFO = { R1: "20 minutes, then 5 minutes to debrief. Mark any questions you didn't have time for.", R2: "" };
 function ivBlock(a, round) {
   const s = slotFor(a.id, round);
   if (!s) {
-    const link = S.cur[round === "R1" ? "r1_booking_url" : "r2_booking_url"];
     return `<p class="mute small">Not booked yet. Their interview appears here once they book on the booking page.</p>
-      <details class="small"><summary>Add the interview by hand</summary><div class="grid"><label>Date and time<input type="datetime-local" data-hw="${round}"></label><label>Room<input data-hr="${round}"></label></div>
-      <p><button class="btn s" type="button" data-hadd="${round}">Add ${round} interview</button></p></details>`;
+      ${isAdmin() ? `<details class="small"><summary>Add the interview by hand</summary><div class="grid"><label>Date and time<input type="datetime-local" data-hw="${round}"></label><label>Room<input data-hr="${round}"></label></div>
+      <p><button class="btn s" type="button" data-hadd="${round}">Add ${round} interview</button></p></details>` : ""}`;
   }
   const ev = eventFor(s.id);
+  const g = parseGuide(guideText(round)), gn = s.guide_notes || {};
+  const n1 = memberName(s.exec_id) || "Interviewer 1", n2 = memberName(s.shadow_id) || "Interviewer 2";
+  const both = [s.rating, s.rating2].filter((v) => v != null);
+  const avg = both.length ? both.reduce((x, y) => x + +y, 0) / both.length : null;
+  let num = 0;
   return `<div class="iv"><p style="margin:0 0 8px"><b>${s.starts_at ? esc(fmtWhen(s.starts_at)) : "No time recorded"}</b> ${s.room ? "· " + esc(s.room) : ""} <span class="mute small">${ev ? "· booked on Google Calendar" : ""}</span></p>
     <div class="grid"><label>Interviewer 1<select data-iv="${esc(s.id)}" data-f="exec_id">${ivOpts(s.exec_id)}</select></label>
-    <label>Interviewer 2<select data-iv="${esc(s.id)}" data-f="shadow_id">${ivOpts(s.shadow_id)}</select></label>
-    <label>Rating /10<input type="number" min="0" max="10" step="0.25" inputmode="decimal" data-iv="${esc(s.id)}" data-f="rating" value="${esc(s.rating ?? "")}"></label></div>
-    <label style="margin-top:10px">Comments<textarea data-iv="${esc(s.id)}" data-f="comments">${esc(s.comments || "")}</textarea></label>
-    <label style="margin-top:10px">Advocates<input data-iv="${esc(s.id)}" data-f="advocates" value="${esc(s.advocates || "")}"></label>
-    ${!ev ? `<label style="margin-top:10px">Room<input data-iv="${esc(s.id)}" data-f="room" value="${esc(s.room || "")}"></label>` : `<p class="mute small">To move or cancel it, change the event in Google Calendar; this updates on the next sync.</p>`}</div>`;
+    <label>Interviewer 2<select data-iv="${esc(s.id)}" data-f="shadow_id">${ivOpts(s.shadow_id)}</select></label></div></div>
+    ${g.length ? `<h3 class="gh">Questions</h3>${GUIDE_INFO[round] ? `<p class="mute small">${GUIDE_INFO[round]}</p>` : ""}
+      ${g.map((x, i) => { const k = String(i), v = gn[k] || {}; const label = x.extra ? "Extra" : String(++num);
+        return `<div class="gq ${v.skipped ? "skipped" : ""}"><p class="gqq"><span class="gnum">${label}</span>${esc(x.q)}</p>
+          ${x.good.length ? `<details class="good"><summary>What a good answer looks like</summary><ul>${x.good.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></details>` : ""}
+          <textarea rows="3" placeholder="Notes" data-gn="${esc(s.id)}" data-k="${k}">${esc(v.note || "")}</textarea>
+          <label class="row small" style="font-weight:400;margin-top:4px"><input type="checkbox" data-gs="${esc(s.id)}" data-k="${k}" ${v.skipped ? "checked" : ""}> Didn't get to it</label></div>`; }).join("")}` : ""}
+    <h3 class="gh">Post-interview evaluation</h3>
+    <div class="row small" style="margin-bottom:10px"><span>Business casual or professional attire?</span>
+      <div class="seg" role="group" aria-label="Attire">${[[true, "Yes"], [false, "No"]].map(([v, l]) => `<button type="button" data-attire="${esc(s.id)}" data-v="${v}" aria-pressed="${s.attire === v}">${l}</button>`).join("")}</div></div>
+    <div class="grid two">
+      <div class="rbox"><b>${esc(n1)}</b><label>Rating /10<input type="number" min="0" max="10" step="0.25" inputmode="decimal" data-iv="${esc(s.id)}" data-f="rating" value="${esc(s.rating ?? "")}"></label>
+        <label>Commentary<textarea rows="3" data-iv="${esc(s.id)}" data-f="comments">${esc(s.comments || "")}</textarea></label></div>
+      <div class="rbox"><b>${esc(n2)}</b><label>Rating /10<input type="number" min="0" max="10" step="0.25" inputmode="decimal" data-iv="${esc(s.id)}" data-f="rating2" value="${esc(s.rating2 ?? "")}"></label>
+        <label>Commentary<textarea rows="3" data-iv="${esc(s.id)}" data-f="comment2">${esc(s.comment2 || "")}</textarea></label></div>
+    </div>
+    <p class="small" style="margin:8px 0">${avg != null ? `Average: <b>${fmtNum(Math.round(avg * 100) / 100)}</b>${both.length < 2 ? " (one rating so far)" : ""}` : '<span class="mute">No ratings yet.</span>'}</p>
+    <label>Advocates<input data-iv="${esc(s.id)}" data-f="advocates" value="${esc(s.advocates || "")}"></label>
+    ${ev ? `<p class="mute small">To move or cancel it, change the event in Google Calendar; this updates on the next sync.</p>` : ""}`;
+}
+// Save one question's notes without overwriting what the other interviewer just typed.
+async function saveGuideNote(slotId, k, patch) {
+  const { data } = await sb.from("slots").select("guide_notes").eq("id", slotId).single();
+  const gn = { ...(data?.guide_notes || {}) };
+  gn[k] = { ...(gn[k] || {}), ...patch };
+  await q(sb.from("slots").update({ guide_notes: gn }).eq("id", slotId));
+  const sl = S.slots.find((x) => x.id === slotId); if (sl) sl.guide_notes = gn;
 }
 function drawer(id, keepScroll) {
   const a = A(id);
@@ -1007,22 +1091,29 @@ function drawer(id, keepScroll) {
   const mineAssigned = assignedTo(id).includes(S.me.id);
   const hideOthers = blind && mineAssigned && !mine?.vote && !isAdmin();
   const queue = myQueue(), qi = queue.findIndex((x) => x.id === id);
-  dlg.innerHTML = `<div class="dh"><button class="x" type="button" aria-label="Close">×</button><h2>${esc(label(a))}</h2>
-    <div class="mute small">${esc((blind ? [a.track, "Blind screening", a.major] : [a.track, a.stage, a.year, a.major, a.grad && "Grad " + a.grad]).filter(Boolean).join(" · "))}</div>
-    <div class="steps">${[0, 1, 2, 3, 4].map((i) => `<i class="${i <= r ? (cut && i === r ? "cut" : "on") : ""}"></i>`).join("")}</div></div>
-  <div class="db">
-    ${blind ? `<div class="panel"><h3>Blind screening</h3><p class="small">Name, email, year, graduation date and resume stay hidden until this applicant is advanced or cut. Judge the application on its answers.</p>
-      ${isAdmin() ? '<p><button class="btn s" type="button" id="reveal">Show names (admins, this session only)</button></p>' : ""}</div>` : `<div class="panel"><h3>Profile</h3><div class="grid">
+  // Tabs: one place for everything about this person, split by stage.
+  const TABS = [["app", "Application"], ["r1", "Round 1"], ["r2", "Round 2"], ["fin", "Final"]];
+  const tabOn = { app: true, r1: !blind && (r >= 1 || !!a.r1_decision || !!slotFor(id, "R1")), r2: !blind && (r >= 2 || !!a.r2_decision || !!slotFor(id, "R2")), fin: !blind && (r >= 3 || !!a.final_decision) };
+  const dflt = ["app", "r1", "r2", "fin"][Math.min(r, 3)];
+  let tab = keepScroll && S.ui.dtabFor === id ? S.ui.dtab : dflt;
+  if (!tabOn[tab]) tab = "app";
+  S.ui.dtab = tab; S.ui.dtabFor = id;
+  const tabState = (k, i) => (k === "app" ? (a.app_decision === "No" ? "cut" : a.app_decision ? "on" : "") : k === "r1" ? (a.r1_decision === "No" ? "cut" : a.r1_decision ? "on" : "") : k === "r2" ? (a.r2_decision === "No" ? "cut" : a.r2_decision ? "on" : "") : a.final_decision ? (a.final_decision === "Accepted" ? "on" : "cut") : "");
+  const facts = [["NC State email", a.email], ["Other email", a.personal_email], ["Year", a.year], ["Major", a.major], ["Minor", a.minor], ["Graduation", a.grad]].filter(([, v]) => v);
+  const pApp = `${blind ? `<div class="panel"><h3>Blind screening</h3><p class="small">Name, email, year, graduation date and resume stay hidden until this applicant is advanced or cut. Judge the application on its answers.</p>
+      ${isAdmin() ? '<p><button class="btn s" type="button" id="reveal">Show names (admins, this session only)</button></p>' : ""}</div>` : `<div class="panel"><h3>Profile</h3>
+      <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}<div><dt>Applied</dt><dd>${esc(fmtWhen(a.submitted_at || a.created_at))}</dd></div></dl>
+      ${a.resume_url && /^https:\/\//.test(a.resume_url) ? `<p class="small"><a href="${esc(a.resume_url)}" target="_blank" rel="noopener">Open resume</a></p>` : ""}
+      <details class="small"><summary>Edit details</summary><div class="grid" style="margin-top:8px">
       <label>First name<input data-a="first_name" value="${esc(a.first_name)}"></label><label>Last name<input data-a="last_name" value="${esc(a.last_name)}"></label>
       <label>NC State email<input data-a="email" type="email" value="${esc(a.email)}"></label>
       <label>Other email<input data-a="personal_email" type="email" value="${esc(a.personal_email || "")}"></label>
       <label>Track<select data-a="track">${["Consultant", "DCP"].map((t) => `<option ${t === a.track ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <label>Year<input data-a="year" value="${esc(a.year || "")}"></label><label>Major<input data-a="major" value="${esc(a.major || "")}"></label>
-      <label>Minor<input data-a="minor" value="${esc(a.minor || "")}"></label><label>Graduation<input data-a="grad" value="${esc(a.grad || "")}"></label></div>
-      <p class="small">${a.resume_url && /^https:\/\//.test(a.resume_url) ? `<a href="${esc(a.resume_url)}" target="_blank" rel="noopener">Open resume</a> · ` : ""}Applied ${esc(fmtWhen(a.submitted_at || a.created_at))}</p></div>`}
-
-    <div class="panel"><h3>Application</h3>
-      ${(blind ? blindAnswers(a.answers) : a.answers || []).map((x) => `<details class="qa" open><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`).join("") || '<p class="mute">No answers stored.</p>'}
+      <label>Minor<input data-a="minor" value="${esc(a.minor || "")}"></label><label>Graduation<input data-a="grad" value="${esc(a.grad || "")}"></label></div></details></div>`}
+    <div class="panel"><h3>Answers</h3>
+      ${(blind ? blindAnswers(a.answers) : a.answers || []).map((x) => `<details class="qa" open><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`).join("") || '<p class="mute">No answers stored.</p>'}</div>
+    <div class="panel"><h3>Screening</h3>
       <div class="screen ${mineAssigned ? "mine" : ""}"><h3 style="font-size:18px;margin:0 0 4px">${mineAssigned ? "Your screening vote" : "Your vote"}</h3>
         ${mineAssigned ? `<p class="mute small" style="margin:0 0 10px">You're one of this applicant's ${assignedTo(id).length} assigned reviewers.${qi >= 0 ? ` ${queue.filter((x) => !myVote(x.id)).length} left in your queue.` : ""}</p>` : ""}
         <div class="vbtns" role="group" aria-label="Your vote">${Object.entries(VOTE).map(([v, [l, c]]) => `<button type="button" class="vbtn ${c}" data-vote="${v}" aria-pressed="${mine?.vote === v}">${l}</button>`).join("")}</div>
@@ -1032,19 +1123,24 @@ function drawer(id, keepScroll) {
       ${hideOthers ? '<p class="mute small">Other reviewers\' votes show after you vote, so they don\'t sway yours.</p>'
         : revs.filter((x) => x.vote || x.comment).map((x) => `<div class="note"><b>${esc(memberName(x.member_id))}</b> ${voteDot(x.vote)}<p>${esc(x.comment || "")}</p></div>`).join("") || '<p class="mute small">No reviews yet.</p>'}
       ${isAdmin() ? decBtns("app_decision", [["Yes", "Invite to round 1"], ["No", "Cut", 1]], a.app_decision)
-        : `<p class="mute small" style="margin-top:12px">${a.app_decision ? `Decision: <b>${a.app_decision === "Yes" ? "Invited to round 1" : "Cut"}</b>` : "Exec goes over all the votes together. An admin then invites or cuts."}</p>`}</div>
-
-    ${r >= 1 || a.r1_decision || slotFor(id, "R1") ? `<div class="panel"><h3>Round 1 · behavioral ${s.r1_rating != null ? `<span class="mute small">rating ${fmtNum(s.r1_rating)}</span>` : ""}</h3>${ivBlock(a, "R1")}
-      ${decBtns("r1_decision", [["Yes", "Advance to case"], ["No", "Cut", 1]], a.r1_decision)}</div>` : ""}
-    ${r >= 2 || a.r2_decision || slotFor(id, "R2") ? `<div class="panel"><h3>Round 2 · case ${s.final_score != null ? `<span class="mute small">final score ${fmtNum(s.final_score)}</span>` : ""}</h3>${ivBlock(a, "R2")}
-      ${decBtns("r2_decision", [["Yes", "Extend offer"], ["Waitlist", "Waitlist"], ["No", "Cut", 1]], a.r2_decision)}</div>` : ""}
-    ${r >= 3 || a.final_decision ? `<div class="panel"><h3>Final</h3>
+        : `<p class="mute small" style="margin-top:12px">${a.app_decision ? `Decision: <b>${a.app_decision === "Yes" ? "Invited to round 1" : "Cut"}</b>` : "Exec goes over all the votes together. An admin then invites or cuts."}</p>`}</div>`;
+  const pR1 = `<div class="panel"><h3>Round 1 · behavioral ${s.r1_rating != null ? `<span class="mute small">rating ${fmtNum(s.r1_rating)}</span>` : ""}</h3>${ivBlock(a, "R1")}
+      ${decBtns("r1_decision", [["Yes", "Advance to case"], ["No", "Cut", 1]], a.r1_decision)}</div>`;
+  const pR2 = `<div class="panel"><h3>Round 2 · case ${s.final_score != null ? `<span class="mute small">final score ${fmtNum(s.final_score)}</span>` : ""}</h3>${ivBlock(a, "R2")}
+      ${decBtns("r2_decision", [["Yes", "Extend offer"], ["Waitlist", "Waitlist"], ["No", "Cut", 1]], a.r2_decision)}</div>`;
+  const pFin = `<div class="panel"><h3>Final</h3>
+      <dl class="facts"><div><dt>Round 1 rating</dt><dd>${fmtNum(s.r1_rating)}</dd></div><div><dt>Round 2 rating</dt><dd>${fmtNum(s.r2_rating)}</dd></div><div><dt>Final score</dt><dd>${fmtNum(s.final_score)}</dd></div></dl>
       <label>Team<select data-a="team"><option value="">Unassigned</option>${[...new Set([...(S.cur.teams || []), a.team].filter(Boolean))].map((t) => `<option ${t === a.team ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
-      ${decBtns("final_decision", [["Accepted", "Accepted"], ["Waitlist", "Waitlist"], ["No reply", "No reply"], ["Declined", "Declined", 1]], a.final_decision)}</div>` : ""}
-
-    <div class="panel"><h3>Notes</h3><textarea data-a="notes">${esc(a.notes || "")}</textarea>
+      ${decBtns("final_decision", [["Accepted", "Accepted"], ["Waitlist", "Waitlist"], ["No reply", "No reply"], ["Declined", "Declined", 1]], a.final_decision)}</div>`;
+  dlg.innerHTML = `<div class="dh"><button class="x" type="button" aria-label="Close">×</button><h2>${esc(label(a))}</h2>
+    <div class="mute small">${esc((blind ? [a.track, "Blind screening", a.major] : [a.track, a.stage, a.year, a.major, a.grad && "Grad " + a.grad]).filter(Boolean).join(" · "))}</div>
+    <div class="dtabs" role="tablist">${TABS.map(([k, l], i) => `<button type="button" role="tab" data-dtab="${k}" aria-selected="${k === tab}" class="${tabState(k, i)}" ${tabOn[k] ? "" : "disabled"}>${l}</button>`).join("")}</div></div>
+  <div class="db">
+    ${{ app: pApp, r1: pR1, r2: pR2, fin: pFin }[tab]}
+    <div class="panel"><h3>Notes</h3><textarea data-a="notes" placeholder="Anything the team should know, shown on every tab">${esc(a.notes || "")}</textarea>
       ${isAdmin() ? `<p><button class="btn s" type="button" id="del">Delete applicant</button> <span id="delQ"></span></p>` : ""}</div>
   </div>`;
+  $$("[data-dtab]", dlg).forEach((b) => (b.onclick = () => { S.ui.dtab = b.dataset.dtab; drawer(id, true); dlg.scrollTop = 0; }));
   dlg.querySelector(".x").onclick = () => dlg.close();
   $$("[data-a]", dlg).forEach((el) => (el.onchange = () => {
     let v = el.value.trim();
@@ -1056,7 +1152,10 @@ function drawer(id, keepScroll) {
     const n = S.outbox.filter((o) => o.applicant_id === id && o.status === "pending").length;
     if (n && b.dataset.v) toast("Decision saved. The email is waiting in Outbox.");
   }));
-  $$("[data-iv]", dlg).forEach((el) => (el.onchange = () => updSlot(el.dataset.iv, { [el.dataset.f]: el.dataset.f === "rating" ? num(el.value) : el.value.trim() || null })));
+  $$("[data-iv]", dlg).forEach((el) => (el.onchange = () => updSlot(el.dataset.iv, { [el.dataset.f]: ["rating", "rating2"].includes(el.dataset.f) ? num(el.value) : el.value.trim() || null })));
+  $$("[data-gn]", dlg).forEach((el) => (el.onchange = () => saveGuideNote(el.dataset.gn, el.dataset.k, { note: el.value.trim() })));
+  $$("[data-gs]", dlg).forEach((el) => (el.onchange = async () => { await saveGuideNote(el.dataset.gs, el.dataset.k, { skipped: el.checked }); el.closest(".gq").classList.toggle("skipped", el.checked); }));
+  $$("[data-attire]", dlg).forEach((b) => (b.onclick = () => updSlot(b.dataset.attire, { attire: b.dataset.v === "true" })));
   $$("[data-hadd]", dlg).forEach((b) => (b.onclick = () => { const R = b.dataset.hadd; addByHand(id, R, $(`[data-hw="${R}"]`, dlg).value, $(`[data-hr="${R}"]`, dlg).value, R === "R1" ? 25 : 35); }));
   let pick = mine?.vote || null;
   $$("[data-vote]", dlg).forEach((b) => (b.onclick = () => { pick = b.dataset.vote; $$("[data-vote]", dlg).forEach((x) => x.setAttribute("aria-pressed", x === b)); }));
@@ -1066,7 +1165,7 @@ function drawer(id, keepScroll) {
     await q(sb.from("reviews").upsert(row, { onConflict: "applicant_id,member_id" }));
     return true;
   };
-  $("#rvSave").onclick = async () => { if (await saveVote()) { await loadCycle(); toast("Vote saved"); } };
+  if ($("#rvSave")) $("#rvSave").onclick = async () => { if (await saveVote()) { await loadCycle(); toast("Vote saved"); } };
   if ($("#rvNext")) $("#rvNext").onclick = async () => {
     if (!(await saveVote())) return;
     await loadCycle();
