@@ -16,7 +16,7 @@ The data lives in Supabase and the site is hosted on GitHub Pages. Both are free
 
 1. **Settings:** create the cycle (teams, weights, calendar settings and CSV column choices carry over) and set it to **Active**.
 2. **Import:** after applications close, or as often as you like while they're open, download the form CSV and import it. If Consultant and DCP use separate forms, import each file and pick its track.
-3. **Review:** open each candidate, read the answers, and leave your vote and comment. Then click **Invite to round 1** or **Cut**.
+3. **Blind screening:** on the **Screening** tab, an admin ticks who's reviewing (exec, plus shadows in fall) and clicks **Assign**. Each applicant gets 2 different reviewers, split evenly. Everyone works through their own queue, seeing only "Applicant #017" and the answers (no name, email, year, graduation date or resume), and votes Green, Yellow or Red. The Results list sorts by votes; invite all Green + Green in one click, cut Red + Red, and discuss the mixed ones. After each new import, click Assign again and only the new applicants are handed out.
 4. **Round 1:** send invites with your Google Calendar booking link. The Outbox drafts them, or send them yourself. Bookings appear under **Interviews** on their own. Assign the exec and shadow, then enter the rating, comments and advocates.
 5. **Round 2** works the same way with the case booking page. **Rankings** sorts by final score.
 6. **Final list:** set Accepted, Waitlist, No reply or Declined, assign client teams, and copy email lists.
@@ -37,7 +37,7 @@ You need a GitHub account, a Supabase account (sign in with GitHub) and the Goog
 
 ### 2. Create the Supabase project
 1. At supabase.com, click **New project** (free tier, region US East).
-2. **SQL Editor → New query:** paste all of `supabase/migrations/001_schema.sql` and click **Run**.
+2. **SQL Editor → New query:** paste all of `supabase/migrations/001_schema.sql` and click **Run**. Then do the same with `supabase/migrations/002_screening.sql` (blind screening).
 3. Optional: in a new query, paste `fall_2026.sql` and run it. It's sent separately and is **not** in this repo. It loads Fall '26 as an archived cycle: 85 applicants, interviews, ratings, decisions and teams.
    - That file holds applicants' names, emails, answers and interview comments. Never commit it: GitHub Pages repos are usually public. Run it once, then delete your copy. `.gitignore` already blocks `supabase/seed/`.
 4. **Make yourself the first admin.** Run this with your own name and email:
