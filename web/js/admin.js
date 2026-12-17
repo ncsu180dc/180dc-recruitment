@@ -217,7 +217,7 @@ function vHome() {
   <div class="strip">${strip.map(([st, l, v]) => `<a href="#pipeline" ${st ? `data-stage="${esc(st)}"` : ""}><b>${v}</b><span>${l}</span></a>`).join("")}</div>
   <div class="homegrid">
     <section class="hcard"><h3>Needs you</h3>${todo.length ? `<ul class="todo">${todo.map((t) => `<li>${t}</li>`).join("")}</ul>` : '<p class="mute">You\'re all caught up.</p>'}</section>
-    <section class="hcard"><h3>Your interviews this week</h3>${myIv.length ? `<ul class="todo">${myIv.map((s) => { const a = A(s.applicant_id); return `<li><a href="#" data-open="${esc(a?.id || "")}" style="margin:0;text-decoration:none;color:inherit"><b>${esc(fmtWhen(s.starts_at))}</b><br><span class="small">${esc(a ? label(a) : "")} · ${s.round}${s.room ? " · " + esc(s.room) : ""}${s.shadow_id === me.id ? " · you're shadowing" : ""}</span></a></li>`; }).join("")}</ul>` : '<p class="mute">You\'re not on any interviews in the next 7 days.</p>'}</section>
+    <section class="hcard"><h3>Your interviews this week</h3>${myIv.length ? `<ul class="todo">${myIv.map((s) => { const a = A(s.applicant_id); return `<li><a href="#" data-open="${esc(a?.id || "")}" style="margin:0;text-decoration:none;color:inherit"><b>${esc(fmtWhen(s.starts_at))}</b><br><span class="small">${esc(a ? label(a) : "")} · ${s.round}${s.room ? " · " + esc(s.room) : ""}${s.shadow_id === me.id && shadowIv() ? " · you're shadowing" : ""}</span></a></li>`; }).join("")}</ul>` : '<p class="mute">You\'re not on any interviews in the next 7 days.</p>'}</section>
     <section class="hcard"><h3>Booking</h3>
       <p><b>${openTimes}</b> open time${openTimes === 1 ? "" : "s"} left · <b>${upcoming.length}</b> booked this week</p>
       ${notBooked[0] ? `<p class="small">${notBooked[0]} in Round 1 haven't booked yet.</p>` : ""}${notBooked[1] ? `<p class="small">${notBooked[1]} in Round 2 haven't booked yet.</p>` : ""}
@@ -527,6 +527,12 @@ function vScreening() {
 }
 
 /* ============================== interviews ============================== */
+// Whether shadows sit in on interviews this cycle (Settings). Off: only exec and admins interview.
+const shadowIv = () => S.settings["shadow_interviews:" + (S.cur?.id || "")] === "on";
+function ivOpts(sel) {
+  const list = S.members.filter((m) => (m.active && (shadowIv() || m.role !== "shadow")) || m.id === sel);
+  return `<option value="">–</option>${list.map((m) => `<option value="${esc(m.id)}" ${m.id === sel ? "selected" : ""}>${esc(m.name)}</option>`).join("")}`;
+}
 function memberOpts(sel) {
   const list = S.members.filter((m) => m.active || m.id === sel);
   return `<option value="">–</option>${list.map((m) => `<option value="${esc(m.id)}" ${m.id === sel ? "selected" : ""}>${esc(m.name)}</option>`).join("")}`;
@@ -555,12 +561,12 @@ function vInterviews() {
     return `<tr>
       <td class="n">${s.starts_at ? esc(fmtTime(s.starts_at)) : "–"}</td><td>${esc(s.room || "")}</td>
       <td>${a ? `<a href="#" data-open="${esc(a.id)}"><b>${esc(fullName(a))}</b></a>${tag(a.track)}` : '<span class="chip">Open</span> <span class="mute small">not booked yet</span>'}${ev ? '<div class="mute small">Booked on Google Calendar</div>' : ""}</td>
-      <td><select data-s="${esc(s.id)}" data-f="exec_id" aria-label="Exec">${memberOpts(s.exec_id)}</select></td>
-      <td><select data-s="${esc(s.id)}" data-f="shadow_id" aria-label="Shadow">${memberOpts(s.shadow_id)}</select></td>
+      <td><select data-s="${esc(s.id)}" data-f="exec_id" aria-label="Interviewer">${ivOpts(s.exec_id)}</select></td>
+      ${shadowIv() ? `<td><select data-s="${esc(s.id)}" data-f="shadow_id" aria-label="Shadow">${memberOpts(s.shadow_id)}</select></td>` : ""}
       <td><input type="number" min="0" max="10" step="0.25" inputmode="decimal" style="width:5.5em" data-s="${esc(s.id)}" data-f="rating" value="${esc(s.rating ?? "")}" aria-label="Rating"></td>
       <td>${!ev && s.rating == null && !s.comments ? `<span class="row">${a ? `<button class="btn s" type="button" data-free="${esc(s.id)}">Free up</button>` : ""}<button class="btn s" type="button" data-del="${esc(s.id)}">Delete</button></span>` : ""}</td></tr>`;
   };
-  const head = `<thead><tr><th>Time</th><th>Room</th><th>Candidate</th><th>Exec</th><th>Shadow</th><th>Rating /10</th><th></th></tr></thead>`;
+  const head = `<thead><tr><th>Time</th><th>Room</th><th>Candidate</th><th>Interviewer</th>${shadowIv() ? "<th>Shadow</th>" : ""}<th>Rating /10</th><th></th></tr></thead>`;
   const evRow = (e) => `<tr><td class="n">${esc(fmtWhen(e.starts_at))}</td>
       <td><b>${esc(e.guest_name || "No name")}</b><div class="mute small" style="overflow-wrap:anywhere">${esc(e.guest_email || "")}</div>${e.note ? `<div class="small warn">${esc(e.note)}</div>` : ""}</td>
       <td class="small mute">${esc(e.title || "")}</td>
@@ -583,17 +589,17 @@ function vInterviews() {
         ${op.length ? `<details class="opens"><summary>${op.length} open time${op.length === 1 ? "" : "s"}: ${[...new Set(op.map((s) => fmtTime(s.starts_at)))].join(", ")}</summary><table class="stack">${head}<tbody>${op.map(row).join("")}</tbody></table></details>` : ""}`;
     }).join("") || `<p class="mute">No ${R === "R1" ? "round 1" : "round 2"} times yet. Add open times below, then send the invites from Outbox.</p>`}
     ${list.some((s) => !s.starts_at) ? `<h2 class="day">No time recorded</h2><table class="stack">${head}<tbody>${list.filter((s) => !s.starts_at).map(row).join("")}</tbody></table>` : ""}
-    <div class="panel"><h3>Add open times</h3>
-      <p class="mute small">Makes a ${R === "R1" ? "round 1" : "round 2"} time for every room in each time block. Candidates can book them right away. You can change the interviewer on any row after.</p>
-      <div class="grid">
+    ${isAdmin() ? `<div class="panel"><h3>Add open times</h3>
+      <p class="mute small">Makes a ${R === "R1" ? "round 1" : "round 2"} time for every room in each time block. For several rooms, separate them with commas. Candidates can book right away, and you can change the interviewer on any row after.</p>
+      <div class="grid gen">
         <label>Day<input id="gDay" type="date"></label>
         <label>From<input id="gFrom" type="time" value="18:00"></label>
         <label>Until<input id="gTo" type="time" value="21:00"></label>
-        <label>Interview length (min)<input id="gLen" type="number" min="5" value="${R === "R1" ? 25 : 35}"></label>
-        <label>Break between (min)<input id="gGap" type="number" min="0" value="5"></label>
-        <label>Rooms (comma between)<input id="gRooms" placeholder="Nelson 1230, Nelson 1231"></label>
-        <label>Exec<select id="gExec">${memberOpts(null)}</select></label>
-        <label>Shadow<select id="gShadow">${memberOpts(null)}</select></label>
+        <label>Length (min)<input id="gLen" type="number" min="5" value="${R === "R1" ? 25 : 35}"></label>
+        <label>Break (min)<input id="gGap" type="number" min="0" value="5"></label>
+        <label>Rooms<input id="gRooms" placeholder="Nelson 1230, Nelson 1231"></label>
+        <label>Interviewer<select id="gExec">${ivOpts(null)}</select></label>
+        ${shadowIv() ? `<label>Shadow<select id="gShadow">${memberOpts(null)}</select></label>` : ""}
       </div>
       <p class="row"><button class="btn p" type="button" id="gGo">Add times</button><span id="gMsg" class="small mute"></span></p></div>
     <div class="panel"><h3>Add an interview by hand</h3>
@@ -604,7 +610,7 @@ function vInterviews() {
         <label>Room<input id="hRoom"></label>
         <label>Minutes<input id="hMin" type="number" value="${R === "R1" ? 25 : 35}" min="5"></label>
       </div>
-      <p><button class="btn p" type="button" id="hGo">Add ${R} interview</button></p></div>
+      <p><button class="btn p" type="button" id="hGo">Add ${R} interview</button></p></div>` : ""}
     ${ignored.length ? `<details class="small"><summary>${ignored.length} calendar event${ignored.length === 1 ? "" : "s"} marked as not an interview</summary>${ignored.map((e) => `<p>${esc(fmtWhen(e.starts_at))} · ${esc(e.guest_name || e.guest_email || "")} · ${esc(e.title || "")} <button class="btn s" type="button" data-unign="${esc(e.id)}">Undo</button></p>`).join("")}</details>` : ""}`;
   $$("[data-round]", view).forEach((b) => (b.onclick = () => { S.ui.round = b.dataset.round; keepUI(); render(); }));
   $$("[data-s]", view).forEach((el) => (el.onchange = () => updSlot(el.dataset.s, { [el.dataset.f]: el.dataset.f === "rating" ? num(el.value) : el.value || null })));
@@ -626,22 +632,24 @@ function vInterviews() {
     const len = Number($("#gLen").value) || 25, gap = Math.max(0, Number($("#gGap").value) || 0);
     const rooms = $("#gRooms").value.split(",").map((x) => x.trim()).filter(Boolean);
     if (!day || !from || !to) return { err: "Pick a day and a time range" };
-    const start = new Date(`${day}T${from}`), end = new Date(`${day}T${to}`);
-    if (!(end > start)) return { err: "Until must be after From" };
+    const start = new Date(`${day}T${from}`);
+    let end = new Date(`${day}T${to}`);
+    if (!(end > start)) end = new Date(+end + 864e5); // e.g. 5:00 PM until 12:00 AM runs past midnight
+    if (end - start > 16 * 36e5) return { err: "That's more than 16 hours. Check From and Until." };
     const rows = [];
     for (let t = start; +t + len * 6e4 <= +end; t = new Date(+t + (len + gap) * 6e4))
       for (const room of rooms.length ? rooms : [null])
-        rows.push({ cycle_id: S.cur.id, round: R, starts_at: t.toISOString(), minutes: len, room, exec_id: $("#gExec").value || null, shadow_id: $("#gShadow").value || null });
+        rows.push({ cycle_id: S.cur.id, round: R, starts_at: t.toISOString(), minutes: len, room, exec_id: $("#gExec").value || null, shadow_id: $("#gShadow")?.value || null });
     return { rows, n: rows.length / (rooms.length || 1), rooms: rooms.length || 1 };
   };
-  ["gDay", "gFrom", "gTo", "gLen", "gGap", "gRooms"].forEach((k) => ($("#" + k).oninput = () => { const p = plan(); $("#gMsg").textContent = p.err ? "" : `${p.rows.length} time${p.rows.length === 1 ? "" : "s"} (${p.n} per room × ${p.rooms} room${p.rooms === 1 ? "" : "s"})`; }));
-  $("#gGo").onclick = async () => {
+  if (isAdmin()) ["gDay", "gFrom", "gTo", "gLen", "gGap", "gRooms"].forEach((k) => ($("#" + k).oninput = () => { const p = plan(); $("#gMsg").textContent = p.err ? "" : `${p.rows.length} time${p.rows.length === 1 ? "" : "s"} (${p.n} per room × ${p.rooms} room${p.rooms === 1 ? "" : "s"})`; }));
+  if (isAdmin()) $("#gGo").onclick = async () => {
     const p = plan(); if (p.err) { toast(p.err); return; }
     if (!p.rows.length) { toast("No interview fits in that range"); return; }
     $("#gGo").disabled = true;
     await q(sb.from("slots").insert(p.rows)); await loadCycle(); toast(`Added ${p.rows.length} open times`);
   };
-  $("#hGo").onclick = () => addByHand($("#hWho").value, R, $("#hWhen").value, $("#hRoom").value, $("#hMin").value);
+  if (isAdmin()) $("#hGo").onclick = () => addByHand($("#hWho").value, R, $("#hWhen").value, $("#hRoom").value, $("#hMin").value);
   bindCommon();
 }
 async function addByHand(who, round, when, room, mins) {
@@ -807,6 +815,8 @@ function vSettings() {
       <label>Case weight<input id="cW2" type="number" step="0.05" min="0" max="1" value="${esc(c.w_r2)}" ${dis}></label></div>
     <label style="margin-top:12px">Client teams (one per line)<textarea id="cTeams" ${dis}>${esc((c.teams || []).join("\n"))}</textarea></label>
 
+    <h2 class="sec">Interviews</h2>
+    <label class="row small" style="font-weight:400"><input type="checkbox" id="cShadowIv" ${shadowIv() ? "checked" : ""} ${dis}> Shadows sit in on interviews this cycle (adds a Shadow column next to the interviewer)</label>
     <h2 class="sec">Interview booking</h2>
     <p class="mute small">Candidates book on the app's own page: they enter the email they applied with and pick an open time you added on the Interviews tab. The invite emails include these links.</p>
     <p class="small">Round 1: <code class="secret">${esc(bookUrl("R1", c))}</code></p>
@@ -858,6 +868,10 @@ function vSettings() {
         teams: $("#cTeams").value.split("\n").map((x) => x.trim()).filter(Boolean), r1_booking_url: url($("#cU1").value), r2_booking_url: url($("#cU2").value),
         r1_match: $("#cM1").value.trim() || "round 1", r2_match: $("#cM2").value.trim() || "round 2" }).eq("id", c.id));
       await reloadAll("Cycle saved");
+    };
+    $("#cShadowIv").onchange = async () => {
+      await q(sb.from("app_settings").upsert([{ key: "shadow_interviews:" + c.id, value: $("#cShadowIv").checked ? "on" : "off" }]));
+      await reloadAll($("#cShadowIv").checked ? "Shadows can be added to interviews" : "Only exec interview this cycle");
     };
     $("#showSec").onclick = async () => { S.secret = S.secret ? null : await q(sb.rpc("calendar_sync_secret")); render(); };
     $("#cpSec") && ($("#cpSec").onclick = () => copy(S.secret, "Secret copied"));
@@ -967,14 +981,14 @@ function ivBlock(a, round) {
   const s = slotFor(a.id, round);
   if (!s) {
     const link = S.cur[round === "R1" ? "r1_booking_url" : "r2_booking_url"];
-    return `<p class="mute small">Not booked yet. Their interview appears here once they book on Google Calendar${link ? ` (<a href="${esc(link)}" target="_blank" rel="noopener">booking page</a>)` : ""}.</p>
+    return `<p class="mute small">Not booked yet. Their interview appears here once they book on the booking page.</p>
       <details class="small"><summary>Add the interview by hand</summary><div class="grid"><label>Date and time<input type="datetime-local" data-hw="${round}"></label><label>Room<input data-hr="${round}"></label></div>
       <p><button class="btn s" type="button" data-hadd="${round}">Add ${round} interview</button></p></details>`;
   }
   const ev = eventFor(s.id);
   return `<div class="iv"><p style="margin:0 0 8px"><b>${s.starts_at ? esc(fmtWhen(s.starts_at)) : "No time recorded"}</b> ${s.room ? "· " + esc(s.room) : ""} <span class="mute small">${ev ? "· booked on Google Calendar" : ""}</span></p>
-    <div class="grid"><label>Exec<select data-iv="${esc(s.id)}" data-f="exec_id">${memberOpts(s.exec_id)}</select></label>
-    <label>Shadow<select data-iv="${esc(s.id)}" data-f="shadow_id">${memberOpts(s.shadow_id)}</select></label>
+    <div class="grid"><label>Interviewer<select data-iv="${esc(s.id)}" data-f="exec_id">${ivOpts(s.exec_id)}</select></label>
+    ${shadowIv() ? `<label>Shadow<select data-iv="${esc(s.id)}" data-f="shadow_id">${memberOpts(s.shadow_id)}</select></label>` : ""}
     <label>Rating /10<input type="number" min="0" max="10" step="0.25" inputmode="decimal" data-iv="${esc(s.id)}" data-f="rating" value="${esc(s.rating ?? "")}"></label></div>
     <label style="margin-top:10px">Comments<textarea data-iv="${esc(s.id)}" data-f="comments">${esc(s.comments || "")}</textarea></label>
     <label style="margin-top:10px">Advocates<input data-iv="${esc(s.id)}" data-f="advocates" value="${esc(s.advocates || "")}"></label>
