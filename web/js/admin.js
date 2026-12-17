@@ -395,6 +395,11 @@ function vScreening() {
     const doneN = votes.filter(Boolean).length;
     return { a, who, votes, doneN, complete: who.length > 0 && doneN === who.length, pts: votes.reduce((t, v) => t + (v ? VPTS[v] : 0), 0) };
   }).sort((x, y) => y.complete - x.complete || y.pts - x.pts || (x.a.blind_no ?? 0) - (y.a.blind_no ?? 0));
+  // Group by color combo (e.g. Green + Yellow) so exec can walk through them together.
+  const ORDER = { Yes: 0, Maybe: 1, No: 2 };
+  const comboOf = (r) => (r.complete ? [...r.votes].sort((x, y) => ORDER[x] - ORDER[y]).map((v) => VOTE[v][0]).join(" + ") : "Still voting");
+  const groups = [];
+  results.forEach((r) => { const key = comboOf(r); let g = groups.find((x) => x.key === key); if (!g) groups.push((g = { key, rows: [], dots: r.complete ? [...r.votes].sort((x, y) => ORDER[x] - ORDER[y]) : [] })); g.rows.push(r); });
   const allG = results.filter((r) => r.complete && r.votes.every((v) => v === "Yes"));
   const allR = results.filter((r) => r.complete && r.votes.every((v) => v === "No"));
   const pct = (d, t) => (t ? Math.round((d / t) * 100) : 0);
@@ -431,13 +436,14 @@ function vScreening() {
   <h2 class="sec">Results <span class="mute small">${pool.length} waiting on a decision</span></h2>
   <p class="row"><button class="btn p s" type="button" id="advG" ${allG.length ? "" : "disabled"}>Invite all Green + Green to round 1 (${allG.length})</button>
     <button class="btn s" type="button" id="cutR" ${allR.length ? "" : "disabled"}>Cut all Red + Red (${allR.length})</button></p>
-  <p class="mute small">Sorted by votes (Green 2, Yellow 1, Red 0). Mixed votes are yours to discuss. Advancing or cutting reveals the name and moves them on; invite and decline emails wait in Outbox for approval.</p>
+  <p class="mute small">Grouped by color combo so you can go through them together, best first. Nothing moves on until an admin clicks Invite or Cut; that reveals the name, and invite and decline emails wait in Outbox for approval.</p>
+  ${groups.length ? `<div class="combos">${groups.map((g) => `<a href="#combo-${esc(g.key.replace(/\W+/g, "-"))}" class="combo">${g.dots.length ? g.dots.map(voteDot).join("") : "<b>Still voting</b>"} <b>${g.rows.length}</b></a>`).join("")}</div>` : ""}
   <div class="scroll"><table class="stack"><thead><tr><th>Applicant</th><th>Track</th><th>Votes</th><th>Score</th><th>Decision</th></tr></thead><tbody>
-  ${results.map((r) => `<tr><td><a href="#" data-open="${esc(r.a.id)}"><b>${esc(label(r.a))}</b></a></td><td>${tag(r.a.track)}</td>
+  ${groups.map((g) => `<tr class="grp" id="combo-${esc(g.key.replace(/\W+/g, "-"))}"><td colspan="5"><b>${esc(g.key)}</b> <span class="mute small">${g.rows.length} applicant${g.rows.length === 1 ? "" : "s"}</span></td></tr>` + g.rows.map((r) => `<tr><td><a href="#" data-open="${esc(r.a.id)}"><b>${esc(label(r.a))}</b></a></td><td>${tag(r.a.track)}</td>
     <td class="small">${r.who.length ? r.who.map((mid, i) => `<span class="nowrap">${esc(memberName(mid))} ${voteDot(r.votes[i])}</span>`).join("<br>") : '<span class="mute">No reviewers yet</span>'}
       ${r.who.length ? `<details class="small swap"><summary>Change</summary><select data-swap="${esc(r.a.id)}" aria-label="Change a reviewer" style="min-height:32px;margin-top:4px;width:auto"><option value="">Swap a reviewer…</option>${r.who.map((mid) => eligible.filter((m) => !r.who.includes(m.id)).map((m) => `<option value="${esc(mid)}>${esc(m.id)}">${esc(memberName(mid))} → ${esc(m.name)}</option>`).join("")).join("")}</select></details>` : ""}</td>
     <td class="n">${r.complete ? r.pts : `<span class="mute small">${r.doneN}/${r.who.length || k}</span>`}</td>
-    <td><span class="row"><button class="btn p s" type="button" data-adv="${esc(r.a.id)}">Invite</button><button class="btn s" type="button" data-cut="${esc(r.a.id)}">Cut</button></span></td></tr>`).join("") || '<tr><td colspan="5" class="mute">Nobody is waiting on a screening decision.</td></tr>'}
+    <td><span class="row"><button class="btn p s" type="button" data-adv="${esc(r.a.id)}">Invite</button><button class="btn s" type="button" data-cut="${esc(r.a.id)}">Cut</button></span></td></tr>`).join("")).join("") || '<tr><td colspan="5" class="mute">Nobody is waiting on a screening decision.</td></tr>'}
   </tbody></table></div>` : ""}`;
 
   $("#startQ") && ($("#startQ").onclick = () => { const n = myOpen.find((a) => !myVote(a.id)); if (n) drawer(n.id); });
@@ -858,7 +864,8 @@ function drawer(id, keepScroll) {
       <h3 style="font-size:18px;margin-top:18px">Reviews</h3>
       ${hideOthers ? '<p class="mute small">Other reviewers\' votes show after you vote, so they don\'t sway yours.</p>'
         : revs.filter((x) => x.vote || x.comment).map((x) => `<div class="note"><b>${esc(memberName(x.member_id))}</b> ${voteDot(x.vote)}<p>${esc(x.comment || "")}</p></div>`).join("") || '<p class="mute small">No reviews yet.</p>'}
-      ${decBtns("app_decision", [["Yes", "Invite to round 1"], ["No", "Cut", 1]], a.app_decision)}</div>
+      ${isAdmin() ? decBtns("app_decision", [["Yes", "Invite to round 1"], ["No", "Cut", 1]], a.app_decision)
+        : `<p class="mute small" style="margin-top:12px">${a.app_decision ? `Decision: <b>${a.app_decision === "Yes" ? "Invited to round 1" : "Cut"}</b>` : "Exec goes over all the votes together. An admin then invites or cuts."}</p>`}</div>
 
     ${r >= 1 || a.r1_decision || slotFor(id, "R1") ? `<div class="panel"><h3>Round 1 · behavioral ${s.r1_rating != null ? `<span class="mute small">rating ${fmtNum(s.r1_rating)}</span>` : ""}</h3>${ivBlock(a, "R1")}
       ${decBtns("r1_decision", [["Yes", "Advance to case"], ["No", "Cut", 1]], a.r1_decision)}</div>` : ""}
