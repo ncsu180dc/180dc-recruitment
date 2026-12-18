@@ -1,4 +1,5 @@
 import { sb, $, $$, esc, num, fmtNum, fmtWhen, fmtDay, fmtTime, dayKey, toast, errText, configured } from "./common.js";
+import { TIME_ZONE } from "../config.js";
 import { FIELDS, parseCSV, guessMap, buildRows } from "./importer.js";
 
 /* ============================== state ============================== */
@@ -921,7 +922,7 @@ function cyclesPanel(ad) {
       <td><b>${esc(x.name)}</b>${x.id === c?.id ? ' <span class="mute small">· open now</span>' : ""}</td>
       <td>${ad ? `<select data-cst="${esc(x.id)}" aria-label="Status of ${esc(x.name)}">${Object.entries(ST_LABEL).map(([k, l]) => `<option value="${k}" ${x.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>` : esc(ST_LABEL[x.status])}</td>
       <td class="n">${S.counts?.[x.id] || 0}</td>
-      <td><span class="row">${x.id !== c?.id ? `<button class="btn s" type="button" data-copen="${esc(x.id)}">Open</button>` : ""}${ad ? `<button class="btn s" type="button" data-cdel="${esc(x.id)}">Delete</button>` : ""}</span></td></tr>`).join("")}
+      <td><span class="row">${x.id !== c?.id ? `<button class="btn s" type="button" data-copen="${esc(x.id)}">Open</button>` : ""}<button class="btn s" type="button" data-cexp="${esc(x.id)}">Export</button>${ad ? `<button class="btn s" type="button" data-cdel="${esc(x.id)}">Delete</button>` : ""}</span></td></tr>`).join("")}
     </tbody></table>` : '<p class="mute">No cycles yet.</p>'}
     <div id="cDelBox"></div>
     ${ad ? `<div class="row" style="margin-top:14px"><input id="ncName" placeholder="New cycle name, e.g. Spring 2027" aria-label="New cycle name" style="flex:1 1 220px;width:auto">
@@ -937,6 +938,12 @@ async function setCycleStatus(id, st) {
   await q(sb.from("cycles").update({ status: st }).eq("id", id));
 }
 function bindCycles(ad) {
+  $$("[data-cexp]", view).forEach((b) => (b.onclick = async () => {
+    b.disabled = true; b.textContent = "Exporting…";
+    try { await exportCycle(S.cycles.find((x) => x.id === b.dataset.cexp)); }
+    catch (e) { toast("Export failed: " + (e.message || e)); }
+    b.disabled = false; b.textContent = "Export";
+  }));
   $$("[data-copen]", view).forEach((b) => (b.onclick = async () => { S.cur = S.cycles.find((x) => x.id === b.dataset.copen); S.ui.cycle = S.cur.id; S.imp = null; renderCycleSelect(); await loadCycle(); toast(`Now viewing ${S.cur.name}`); }));
   if (!ad) return;
   $$("[data-cst]", view).forEach((s) => (s.onchange = async () => {
@@ -985,6 +992,81 @@ dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
 function decBtns(field, opts, cur) {
   return `<div class="dec"><span>Decision</span>${opts.map(([v, l, no]) => `<button type="button" class="${no ? "no" : ""}" data-dec="${field}" data-v="${esc(v)}" aria-pressed="${cur === v}">${l}</button>`).join("")}${cur ? `<button type="button" data-dec="${field}" data-v="" style="border-style:dashed">Clear</button>` : ""}</div>`;
 }
+/* ============================== export ============================== */
+// One Excel file per cycle with everything worth keeping, ready to drop into Google Drive.
+async function exportCycle(cy) {
+  const all = async (qb) => { const { data, error } = await qb; if (error) throw error; return data || []; };
+  const [apps, slots, scores, outbox] = await Promise.all([
+    all(sb.from("applicants").select("*").eq("cycle_id", cy.id).order("blind_no")),
+    all(sb.from("slots").select("*").eq("cycle_id", cy.id).order("starts_at")),
+    all(sb.from("applicant_scores").select("*").eq("cycle_id", cy.id)),
+    all(sb.from("outbox").select("applicant_id, template_key, to_email, status, sent_at, applicants!inner(cycle_id)").eq("applicants.cycle_id", cy.id)),
+  ]);
+  const ids = apps.map((a) => a.id);
+  const reviews = [];
+  for (let i = 0; i < ids.length; i += 150) reviews.push(...(await all(sb.from("reviews").select("*").in("applicant_id", ids.slice(i, i + 150)))));
+  const XLSX = await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm");
+  const tz = { timeZone: TIME_ZONE };
+  const when = (t) => (t ? new Date(t).toLocaleString("en-US", { ...tz, weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "");
+  const who = (id) => S.members.find((m) => m.id === id)?.name || "";
+  const nm = (a) => `${a.first_name} ${a.last_name}`.trim();
+  const byId = Object.fromEntries(apps.map((a) => [a.id, a]));
+  const sc = Object.fromEntries(scores.map((x) => [x.applicant_id, x]));
+  const COLOR = { Yes: "Green", Maybe: "Yellow", No: "Red" };
+  const slotOf = (id, R) => slots.find((x) => x.applicant_id === id && x.round === R) || {};
+  const votesOf = (id) => reviews.filter((r) => r.applicant_id === id && r.vote);
+  // ranking: final score, then R1 rating
+  const ranked = [...apps].sort((x, y) => (sc[y.id]?.final_score ?? -1) - (sc[x.id]?.final_score ?? -1) || (sc[y.id]?.r1_rating ?? -1) - (sc[x.id]?.r1_rating ?? -1));
+  let rank = 0;
+  const candidates = ranked.map((a) => {
+    const s = sc[a.id] || {}, v = votesOf(a.id), r1 = slotOf(a.id, "R1"), r2 = slotOf(a.id, "R2");
+    return {
+      "Rank": s.final_score != null ? ++rank : "", "Name": nm(a), "NC State email": a.email, "Other email": a.personal_email || "", "Track": a.track,
+      "Year": a.year || "", "Major": a.major || "", "Minor": a.minor || "", "Graduation": a.grad || "", "Applied": when(a.submitted_at || a.created_at),
+      "Where they ended": a.stage, "Screening votes": v.map((r) => COLOR[r.vote]).join(" + "), "Screening points": v.reduce((t, r) => t + ({ Yes: 2, Maybe: 1, No: 0 })[r.vote], 0) || (v.length ? 0 : ""),
+      "Screening decision": a.app_decision === "Yes" ? "Invited to R1" : a.app_decision === "No" ? "Cut" : "",
+      "R1 time": when(r1.starts_at), "R1 interviewers": [who(r1.exec_id), who(r1.shadow_id)].filter(Boolean).join(" + "), "R1 rating": s.r1_rating ?? "",
+      "R1 decision": a.r1_decision === "Yes" ? "Advanced to case" : a.r1_decision === "No" ? "Cut" : "",
+      "R2 time": when(r2.starts_at), "R2 interviewers": [who(r2.exec_id), who(r2.shadow_id)].filter(Boolean).join(" + "), "R2 rating": s.r2_rating ?? "",
+      "R2 decision": a.r2_decision === "Yes" ? "Offer" : a.r2_decision || "", "Final score": s.final_score ?? "", "Final decision": a.final_decision || "", "Team": a.team || "",
+      "Advocates": [r1.advocates, r2.advocates].filter(Boolean).join("; "), "Notes": a.notes || "", "Resume": a.resume_url || "",
+    };
+  });
+  const screening = reviews.filter((r) => r.vote || r.comment).map((r) => ({ "Applicant": nm(byId[r.applicant_id]), "Track": byId[r.applicant_id].track, "Reviewer": who(r.member_id), "Vote": COLOR[r.vote] || "", "Comment": r.comment || "" }))
+    .sort((x, y) => x.Applicant.localeCompare(y.Applicant));
+  const guides = { R1: parseGuide(S.settings[`guide:R1:${cy.id}`] ?? DEFAULT_GUIDE.R1), R2: parseGuide(S.settings[`guide:R2:${cy.id}`] ?? DEFAULT_GUIDE.R2) };
+  const interviews = slots.filter((x) => x.applicant_id).map((x) => {
+    const a = byId[x.applicant_id], gn = x.guide_notes || {};
+    const qn = Object.keys(gn).sort((p, q) => p - q).map((k) => { const g = guides[x.round][+k]; const v = gn[k]; return `${g ? g.q : "Question " + (+k + 1)}${v.skipped ? " (didn't get to it)" : ""}${v.note ? ": " + v.note : ""}`; }).join("\n\n");
+    return { "Applicant": a ? nm(a) : "", "Track": a?.track || "", "Round": x.round === "R1" ? "Round 1 (behavioral)" : "Round 2 (case)", "Time": when(x.starts_at), "Room": x.room || "", "Minutes": x.minutes,
+      "Interviewer 1": who(x.exec_id), "Rating 1": x.rating ?? "", "Commentary 1": x.comments || "", "Interviewer 2": who(x.shadow_id), "Rating 2": x.rating2 ?? "", "Commentary 2": x.comment2 || "",
+      "Attire OK": x.attire == null ? "" : x.attire ? "Yes" : "No", "Advocates": x.advocates || "", "Question notes": qn };
+  });
+  const qs = [...new Set(apps.flatMap((a) => (a.answers || []).map((x) => x.q)))];
+  const answers = apps.map((a) => Object.fromEntries([["Applicant", nm(a)], ["Track", a.track], ...qs.map((q) => [q.length > 250 ? q.slice(0, 250) + "…" : q, (a.answers || []).find((x) => x.q === q)?.a || ""])]));
+  const TL = Object.fromEntries(S.templates.map((t) => [t.key, t.label]));
+  const emails = outbox.filter((o) => o.status === "sent").map((o) => ({ "Applicant": byId[o.applicant_id] ? nm(byId[o.applicant_id]) : "", "Email": TL[o.template_key] || o.template_key, "To": o.to_email, "Sent": when(o.sent_at) }));
+  const count = (st) => apps.filter((a) => a.stage === st).length;
+  const summary = [["Cycle", cy.name], ["Status", ST_LABEL[cy.status] || cy.status], ["Exported", when(new Date())], ["Final score", `Round 1 × ${cy.w_r1} + Round 2 × ${cy.w_r2}`], [],
+    ["Applied", apps.length], ["Consultant", apps.filter((a) => a.track === "Consultant").length], ["DCP", apps.filter((a) => a.track === "DCP").length],
+    ["Invited to round 1", apps.filter((a) => a.app_decision === "Yes").length], ["Advanced to case", apps.filter((a) => a.r1_decision === "Yes").length],
+    ["Offers", apps.filter((a) => a.r2_decision === "Yes").length], ["Accepted (members)", count("Member")], [], ["Interviews held", interviews.length], ["Screening votes", screening.length]];
+  const wb = XLSX.utils.book_new();
+  const add = (name, rows, widths) => {
+    const ws = Array.isArray(rows[0]) || !rows.length ? XLSX.utils.aoa_to_sheet(rows.length ? rows : [["Nothing here"]]) : XLSX.utils.json_to_sheet(rows);
+    if (widths) ws["!cols"] = widths.map((w) => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, ws, name);
+  };
+  add("Summary", summary, [24, 40]);
+  add("Candidates and ranking", candidates, [6, 22, 26, 26, 11, 11, 22, 18, 12, 24, 16, 18, 10, 16, 24, 24, 9, 16, 24, 24, 9, 14, 10, 14, 14, 24, 40, 30]);
+  add("Screening votes", screening, [22, 11, 20, 8, 70]);
+  add("Interviews", interviews, [22, 11, 20, 24, 14, 8, 18, 9, 50, 18, 9, 50, 9, 24, 90]);
+  add("Application answers", answers, [22, 11, ...qs.map(() => 45)]);
+  add("Emails sent", emails, [22, 26, 28, 24]);
+  XLSX.writeFile(wb, `180DC ${cy.name} recruitment export.xlsx`);
+  toast(`Exported ${cy.name}: ${apps.length} applicants, ${interviews.length} interviews`);
+}
+
 // Interview guides, editable per cycle in Settings. Format: blocks split by a blank line;
 // first line is the question ("Extra:" in front = optional), lines starting with "-" are what a good answer looks like.
 const DEFAULT_GUIDE = {
