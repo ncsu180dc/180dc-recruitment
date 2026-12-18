@@ -260,7 +260,7 @@ function vPipeline() {
     const keyF = { name: (a) => label(a).toLowerCase(), stage: (a) => ORDER.indexOf(a.stage) * 1e4 - score(a), track: (a) => a.track, submitted: (a) => a.submitted_at || a.created_at, score: (a) => -score(a) };
     const sorted = [...list].sort((x, y) => { const k = keyF[S.ui.sort] || keyF.stage; const a = k(x), b = k(y); return a < b ? -1 : a > b ? 1 : fullName(x).localeCompare(fullName(y)); });
     const th = (k, l) => `<th><button type="button" class="sort" data-sort="${k}" aria-pressed="${S.ui.sort === k}">${l}</button></th>`;
-    view.innerHTML = head + `<p class="mute small">${list.length} of ${S.apps.length} candidates. Click a name to read the application, vote and log decisions.</p>
+    view.innerHTML = head + `<p class="mute small">${list.length} of ${S.apps.length} candidates</p>
       <div class="scroll"><table class="stack"><thead><tr>${th("name", "Name")}${th("track", "Track")}<th>Year · Major</th>${th("submitted", "Applied")}<th>Votes</th><th>R1</th><th>R2</th>${th("score", "Final")}${th("stage", "Stage")}</tr></thead><tbody>
       ${sorted.map((a) => { const s = sc(a.id); const v = votes(a.id); return `<tr class="click ${a.stage.startsWith("Cut") ? "cut" : ""}" data-open="${esc(a.id)}">
         <td><b>${esc(label(a))}</b><div class="mute small" style="overflow-wrap:anywhere">${isBlind(a) ? "Blind screening" : esc(a.email)}</div></td><td>${tag(a.track)}</td>
@@ -276,7 +276,7 @@ function vPipeline() {
       const l = (by[st] || []).sort((x, y) => score(y) - score(x) || label(x).localeCompare(label(y), undefined, { numeric: true }));
       return `<div class="col"><h3>${esc(st)}<em>${l.length}</em></h3>${l.map(card).join("") || '<p class="mute small">Nobody here.</p>'}</div>`;
     }).join("")}</div>
-    <p class="mute small">Cards move on their own when a decision is logged. New Google Form responses come in on the Import tab.</p>`;
+`;
   }
   $("#closed") && ($("#closed").onclick = () => { S.ui.closed = !S.ui.closed; keepUI(); render(); });
   $$("[data-lay]", view).forEach((b) => (b.onclick = () => { S.ui.layout = b.dataset.lay; keepUI(); render(); }));
@@ -345,10 +345,10 @@ function importPanel(I) {
     <div class="row">${hasTrackCol ? `<label class="row"><input type="radio" name="tm" value="column" ${I.trackMode === "column" ? "checked" : ""}> Read it from the Track column</label>` : ""}
       <label class="row"><input type="radio" name="tm" value="Consultant" ${I.trackMode === "Consultant" ? "checked" : ""}> Everyone in this file is a Consultant applicant</label>
       <label class="row"><input type="radio" name="tm" value="DCP" ${I.trackMode === "DCP" ? "checked" : ""}> Everyone in this file is a DCP applicant</label></div>
-    ${!hasTrackCol ? '<p class="mute small">Separate Consultant and DCP forms? Import each file and pick the track for it.</p>' : built.unclearTrack ? `<p class="small" style="color:var(--redink)">${built.unclearTrack} responses don't say Consultant or DCP; they'll come in as Consultant.</p>` : ""}
+    ${!hasTrackCol ? "" : built.unclearTrack ? `<p class="small" style="color:var(--redink)">${built.unclearTrack} responses don't say Consultant or DCP; they'll come in as Consultant.</p>` : ""}
   </div>
   <div class="panel"><h3>2. Columns</h3>
-    <p class="mute small">Most columns are read correctly on their own. Every question you leave as "Application answer" shows up on the candidate's page.</p>
+
     ${missing.length ? `<p class="note"><b>Pick a column for ${missing.map((m) => FIELDS.find((f) => f[0] === m)[1]).join(" and ")}.</b> Each person is matched by NC State email.</p>` : ""}
     <div class="scroll"><table class="stack map"><thead><tr><th>Column in your file</th><th>Example</th><th>Read as</th></tr></thead><tbody>
     ${I.headers.map((h, k) => `<tr class="${I.map[k] === "skip" ? "cut" : ""}"><td>${esc(h.length > 110 ? h.slice(0, 110) + "…" : h)}</td><td class="mute small">${sample(k)}</td>
@@ -454,7 +454,7 @@ function vScreening() {
       <p class="row"><b>${myDone} of ${myOpen.length} done</b>${myDone < myOpen.length ? `<button class="btn p" type="button" id="startQ">${myDone ? "Continue screening" : "Start screening"} →</button>` : '<span class="chip">All done. Thank you!</span>'}</p>
       <div class="qgrid">${myOpen.map((a) => `<button type="button" class="card" data-open="${esc(a.id)}"><b>${esc(label(a))}${tag(a.track)}</b><small>${voteDot(myVote(a.id))}</small></button>`).join("")}</div>`
       : `<p class="mute">${S.assign.length ? "You have no applications to screen in this cycle." : "Reviewers haven't been assigned yet."}${ad && !S.assign.length ? " Assign them below." : ""}</p>`}
-    <p class="mute small">Blind screening: you see only the answers, never the name, email, year, graduation date or resume. Vote Green, Yellow or Red. Other reviewers' votes stay hidden until you've voted.</p>
+
   </div>
 
   ${progress.length ? `<h2 class="sec">Team progress <span class="mute small">${totalDone} of ${totalAsg} reviews done</span></h2>
@@ -464,9 +464,9 @@ function vScreening() {
   </tbody></table>` : ""}
 
   ${ad ? `<div class="panel"><h3>Assign reviewers</h3>
-    <p class="small">Pick who's screening this cycle. Each applicant still in "Applied" gets <b>${k}</b> different reviewers, split evenly. People already assigned keep their applicants, so run this again after each import and only the new applicants are assigned.</p>
+
     <div class="rgrid">${eligible.map((m) => `<label class="row small" style="font-weight:400"><input type="checkbox" data-rv="${esc(m.id)}" ${picked.includes(m.id) ? "checked" : ""}> ${esc(m.name)}${m.role === "shadow" ? ' <span class="tag">shadow</span>' : ""}</label>`).join("")}</div>
-    ${S.members.some((m) => m.active && !m.email) ? `<p class="mute small">Not listed: ${S.members.filter((m) => m.active && !m.email).map((m) => esc(m.name)).join(", ")}. They need an email on the roster (Settings) to sign in and screen.</p>` : ""}
+    ${S.members.some((m) => m.active && !m.email) ? `<p class="mute small">Not listed: ${S.members.filter((m) => m.active && !m.email).map((m) => esc(m.name)).join(", ")}. (no email on the roster)</p>` : ""}
     <div class="row" style="margin:10px 0"><label class="row small" style="font-weight:400">Reviewers per applicant <input type="number" id="kPer" min="1" max="5" value="${k}" style="width:5em"></label>
       <label class="row small" style="font-weight:400"><input type="checkbox" id="blindOn" ${c.blind_screening ? "checked" : ""}> Blind screening (hide names until a decision)</label></div>
     <p class="row"><button class="btn p" type="button" id="asgGo" ${needs.length && picked.length >= k ? "" : "disabled"}>Assign ${needs.length} applicant${needs.length === 1 ? "" : "s"}</button>
@@ -479,7 +479,7 @@ function vScreening() {
   <h2 class="sec">Results <span class="mute small">${pool.length} waiting on a decision</span></h2>
   <p class="row"><button class="btn p s" type="button" id="advG" ${allG.length ? "" : "disabled"}>Invite all Green + Green to round 1 (${allG.length})</button>
     <button class="btn s" type="button" id="cutR" ${allR.length ? "" : "disabled"}>Cut all Red + Red (${allR.length})</button></p>
-  <p class="mute small">Grouped by color combo so you can go through them together, best first. Nothing moves on until an admin clicks Invite or Cut; that reveals the name, and invite and decline emails wait in Outbox for approval.</p>
+
   ${groups.length ? `<div class="combos">${groups.map((g) => `<a href="#combo-${esc(g.key.replace(/\W+/g, "-"))}" class="combo">${g.dots.length ? g.dots.map(voteDot).join("") : "<b>Still voting</b>"} <b>${g.rows.length}</b></a>`).join("")}</div>` : ""}
   <div class="scroll"><table class="stack"><thead><tr><th>Applicant</th><th>Track</th><th>Votes</th><th>Score</th><th>Decision</th></tr></thead><tbody>
   ${groups.map((g) => `<tr class="grp" id="combo-${esc(g.key.replace(/\W+/g, "-"))}"><td colspan="5"><b>${esc(g.key)}</b> <span class="mute small">${g.rows.length} applicant${g.rows.length === 1 ? "" : "s"}</span></td></tr>` + g.rows.map((r) => `<tr><td><a href="#" data-open="${esc(r.a.id)}"><b>${esc(label(r.a))}</b></a></td><td>${tag(r.a.track)}</td>
@@ -575,7 +575,7 @@ function vInterviews() {
   view.innerHTML = `<div class="bar"><div class="seg" role="group" aria-label="Round">${[["R1", "Round 1 · behavioral"], ["R2", "Round 2 · case"]].map(([k, l]) => `<button type="button" data-round="${k}" aria-pressed="${R === k}">${l}</button>`).join("")}</div>${trackSeg()}<input type="search" id="q" placeholder="Search candidate" aria-label="Search" value="${esc(S.ui.q)}"></div>
     ${S.events.length || lastSync() ? syncLine() : ""}
     <div class="booklink"><b>Booking link</b><code class="secret" title="Candidates in ${stage} open this, enter the email they applied with and pick an open time. They never see who's interviewing.">${esc(bookUrl(R))}</code><button class="btn s" type="button" id="cpBook">Copy</button><a class="btn s" href="${esc(bookUrl(R))}" target="_blank" rel="noopener" style="text-decoration:none;padding-top:8px">Preview</a>
-      <span class="small mute">${list.filter((s) => !s.applicant_id && s.starts_at && new Date(s.starts_at) > Date.now()).length} open · ${list.filter((s) => s.applicant_id).length} booked · in the invite email already</span></div>
+      <span class="small mute">${list.filter((s) => !s.applicant_id && s.starts_at && new Date(s.starts_at) > Date.now()).length} open · ${list.filter((s) => s.applicant_id).length} booked</span></div>
     ${unm.length ? `<div class="panel alert"><h3>${unm.length} booking${unm.length === 1 ? "" : "s"} we couldn't match</h3>
       <p class="small">These people booked a ${R === "R1" ? "round 1" : "round 2"} time on Google Calendar, but their email and name didn't match anyone imported. Pick who each one is, or mark it as not an interview.</p>
       <div class="scroll"><table class="stack"><thead><tr><th>When</th><th>Booked by</th><th>Event</th><th>Candidate</th><th></th></tr></thead><tbody>${unm.map(evRow).join("")}</tbody></table></div></div>` : ""}
@@ -590,7 +590,7 @@ function vInterviews() {
     }).join("") || `<p class="mute">No ${R === "R1" ? "round 1" : "round 2"} times yet. Add open times below, then send the invites from Outbox.</p>`}
     ${list.some((s) => !s.starts_at) ? `<h2 class="day">No time recorded</h2><table class="stack">${head}<tbody>${list.filter((s) => !s.starts_at).map(row).join("")}</tbody></table>` : ""}
     ${isAdmin() ? `<div class="panel"><h3>Add open times</h3>
-      <p class="mute small">Makes a ${R === "R1" ? "round 1" : "round 2"} time for every room in each time block. For several rooms, separate them with commas. Candidates can book right away, and you can change the interviewers on any row after.</p>
+
       <div class="grid gen">
         <label>Day<input id="gDay" type="date"></label>
         <label>From<input id="gFrom" type="time" value="18:00"></label>
@@ -603,7 +603,7 @@ function vInterviews() {
       </div>
       <p class="row"><button class="btn p" type="button" id="gGo">Add times</button><span id="gMsg" class="small mute"></span></p></div>
     <div class="panel"><h3>Add an interview by hand</h3>
-      <p class="mute small">For someone who set a time with you another way.</p>
+
       <div class="grid">
         <label>Candidate<select id="hWho"><option value="">Choose</option>${byName.filter((c) => !slotFor(c.id, R)).map((c) => `<option value="${esc(c.id)}">${esc(label(c))} (${esc(c.stage)})</option>`).join("")}</select></label>
         <label>Date and time<input id="hWhen" type="datetime-local"></label>
@@ -757,8 +757,7 @@ function vOutbox() {
     return;
   }
   view.innerHTML = head + `
-    <p class="small">Each card is one email, sent like you always have: from <b>${esc(MAIL_FROM() || "your NC State Gmail")}</b> to <b>${esc(MAIL_TO())}</b>, with the candidates in BCC.
-    <b>Open in Gmail</b> fills in a draft. Check it, press Send in Gmail, then come back and click <b>Mark as sent</b>.${MAIL_FROM() ? "" : ' <span class="mute">Set the sending account in Settings → Email.</span>'}</p>
+
     ${BS.map((b) => {
       const t = S.ui.bt[b.id] || batchText(null, b.key, b.track);
       const to = b.items.filter((o) => !(S.ui.bx || {})[o.id]);
@@ -818,12 +817,12 @@ function vSettings() {
     <h2 class="sec">Interviews</h2>
     <label class="row small" style="font-weight:400"><input type="checkbox" id="cShadowIv" ${shadowIv() ? "checked" : ""} ${dis}> Shadows can be picked as interviewers this cycle (off: only exec and admins)</label>
     <h2 class="sec">Interview questions</h2>
-    <p class="mute small">These show in each candidate's Round 1 / Round 2 tab with a notes box per question. One question per block, blank line between questions. Lines starting with "-" are what a good answer looks like. Start a question with "Extra:" if it's optional.</p>
+    <p class="mute small">Blank line between questions · "-" for what a good answer looks like · "Extra:" for optional ones</p>
     <details class="small"><summary>Round 1 · behavioral questions</summary><textarea id="gR1" rows="16" ${dis}>${esc(guideText("R1"))}</textarea></details>
     <details class="small"><summary>Round 2 · case questions ${guideText("R2") ? "" : "(none yet)"}</summary><textarea id="gR2" rows="10" ${dis} placeholder="Add case prompts or scoring areas here, same format.">${esc(guideText("R2"))}</textarea></details>
     ${ad ? '<p><button class="btn s" type="button" id="gSave">Save questions</button></p>' : ""}
     <h2 class="sec">Interview booking</h2>
-    <p class="mute small">Candidates book on the app's own page: they enter the email they applied with and pick an open time you added on the Interviews tab. The invite emails include these links.</p>
+
     <p class="small">Round 1: <code class="secret">${esc(bookUrl("R1", c))}</code></p>
     <p class="small">Round 2: <code class="secret">${esc(bookUrl("R2", c))}</code></p>
     <details class="small"><summary>Use a different booking link instead (Google Calendar, SignUpGenius…)</summary>
@@ -833,14 +832,14 @@ function vSettings() {
       <label>Round 1 event titles contain<input id="cM1" value="${esc(c.r1_match)}" ${dis}></label>
       <label>Round 2 event titles contain<input id="cM2" value="${esc(c.r2_match)}" ${dis}></label>
     </div>
-    <p class="mute small">The event title words are only for the optional Google Calendar sync (see the README).</p></details>
+</details>
     ${ad ? '<p><button class="btn p" type="button" id="cSave">Save cycle</button></p>' : ""}
     <details class="small"><summary>Google Calendar sync (optional)</summary><div class="panel"><h3>Sync status</h3>
       ${ls ? `<p class="small">Last sync ${esc(ago(ls.at))} from ${esc(ls.calendar || "")} into ${esc(ls.cycle || "")}: ${ls.matched} matched, ${ls.unmatched} need a match, ${ls.cancelled} cancelled, ${ls.skipped} other events ignored.</p>` : '<p class="small">Never synced yet.</p>'}
       ${ad ? `<p class="small">The Apps Script needs this sync secret (see <code>google/CalendarSync.gs</code> and the README). Treat it like a password.</p>
         <p class="row"><button class="btn s" type="button" id="showSec">${S.secret ? "Hide" : "Show"} sync secret</button>${S.secret ? `<code class="secret">${esc(S.secret)}</code><button class="btn s" type="button" id="cpSec">Copy</button><button class="btn s" type="button" id="rotSec">Make a new one</button>` : ""}</p>` : ""}
     </div></details>` : ""}
-    ${ad ? `<div class="panel"><h3>Email</h3><p class="mute small">Emails are sent from an exec's own NC State Gmail, to the club inbox, with candidates in BCC. Outbox opens the draft in that Gmail account.</p>
+    ${ad ? `<div class="panel"><h3>Email</h3>
       <div class="grid"><label>Club name in emails<input id="sClub" value="${esc(S.settings.club_name || "")}"></label>
       <label>Send from (Gmail account)<input id="sFrom" type="email" placeholder="you@ncsu.edu" value="${esc(S.settings.mail_from || "")}"></label>
       <label>To (club inbox)<input id="sTo" type="email" value="${esc(S.settings.mail_to || "ncsu@180dc.org")}"></label></div>
@@ -848,7 +847,7 @@ function vSettings() {
    </div>
    <div>
     <h2 class="sec" style="margin-top:0">Roster</h2>
-    <p class="mute small">People listed with an email can sign in. Admins can change settings and the roster. If someone's email here matches the calendar a booking came from, they're set as that interview's exec.</p>
+
     <table class="stack"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th></tr></thead><tbody>
     ${S.members.map((m) => `<tr><td><input data-m="${esc(m.id)}" data-f="name" value="${esc(m.name)}" ${dis} aria-label="Name"></td><td><input data-m="${esc(m.id)}" data-f="email" type="email" value="${esc(m.email || "")}" ${dis} aria-label="Email"></td>
       <td><select data-m="${esc(m.id)}" data-f="role" ${dis} aria-label="Role">${["admin", "exec", "shadow"].map((r) => `<option ${m.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
@@ -916,7 +915,7 @@ const ST_LABEL = { setup: "Setting up", active: "Active", archived: "Archived" }
 function cyclesPanel(ad) {
   const c = S.cur;
   return `<h2 class="sec" style="margin-top:0">Cycles</h2>
-    <p class="mute small">One cycle per recruitment season. The <b>Active</b> cycle is the live one: calendar bookings and decision emails go there, and only one can be Active. Archived cycles stay here to look back at.</p>
+
     ${S.cycles.length ? `<table class="stack cycles"><thead><tr><th>Cycle</th><th>Status</th><th>Candidates</th><th></th></tr></thead><tbody>
     ${S.cycles.map((x) => `<tr class="${x.id === c?.id ? "cur" : ""}">
       <td><b>${esc(x.name)}</b>${x.id === c?.id ? ' <span class="mute small">· open now</span>' : ""}</td>
@@ -928,7 +927,7 @@ function cyclesPanel(ad) {
     ${ad ? `<div class="row" style="margin-top:14px"><input id="ncName" placeholder="New cycle name, e.g. Spring 2027" aria-label="New cycle name" style="flex:1 1 220px;width:auto">
       <label class="row small" style="font-weight:400"><input type="checkbox" id="ncActive" checked> Make it the Active cycle</label>
       <button class="btn p" type="button" id="ncGo">Create cycle</button></div>
-      <p class="mute small">Teams, weights, calendar settings and your CSV column choices are copied from ${c ? esc(c.name) : "the cycle you're viewing"}.</p>` : ""}`;
+` : ""}`;
 }
 async function setCycleStatus(id, st) {
   if (st === "active") {
@@ -1038,7 +1037,7 @@ const GUIDE_INFO = { R1: "20 minutes, then 5 minutes to debrief. Mark any questi
 function ivBlock(a, round) {
   const s = slotFor(a.id, round);
   if (!s) {
-    return `<p class="mute small">Not booked yet. Their interview appears here once they book on the booking page.</p>
+    return `<p class="mute small">Not booked yet.</p>
       ${isAdmin() ? `<details class="small"><summary>Add the interview by hand</summary><div class="grid"><label>Date and time<input type="datetime-local" data-hw="${round}"></label><label>Room<input data-hr="${round}"></label></div>
       <p><button class="btn s" type="button" data-hadd="${round}">Add ${round} interview</button></p></details>` : ""}`;
   }
@@ -1100,7 +1099,7 @@ function drawer(id, keepScroll) {
   S.ui.dtab = tab; S.ui.dtabFor = id;
   const tabState = (k, i) => (k === "app" ? (a.app_decision === "No" ? "cut" : a.app_decision ? "on" : "") : k === "r1" ? (a.r1_decision === "No" ? "cut" : a.r1_decision ? "on" : "") : k === "r2" ? (a.r2_decision === "No" ? "cut" : a.r2_decision ? "on" : "") : a.final_decision ? (a.final_decision === "Accepted" ? "on" : "cut") : "");
   const facts = [["NC State email", a.email], ["Other email", a.personal_email], ["Year", a.year], ["Major", a.major], ["Minor", a.minor], ["Graduation", a.grad]].filter(([, v]) => v);
-  const pApp = `${blind ? `<div class="panel"><h3>Blind screening</h3><p class="small">Name, email, year, graduation date and resume stay hidden until this applicant is advanced or cut. Judge the application on its answers.</p>
+  const pApp = `${blind ? `<div class="panel"><h3>Blind screening</h3>
       ${isAdmin() ? '<p><button class="btn s" type="button" id="reveal">Show names (admins, this session only)</button></p>' : ""}</div>` : `<div class="panel"><h3>Profile</h3>
       <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}<div><dt>Applied</dt><dd>${esc(fmtWhen(a.submitted_at || a.created_at))}</dd></div></dl>
       ${a.resume_url && /^https:\/\//.test(a.resume_url) ? `<p class="small"><a href="${esc(a.resume_url)}" target="_blank" rel="noopener">Open resume</a></p>` : ""}
@@ -1115,7 +1114,7 @@ function drawer(id, keepScroll) {
       ${(blind ? blindAnswers(a.answers) : a.answers || []).map((x) => `<details class="qa" open><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`).join("") || '<p class="mute">No answers stored.</p>'}</div>
     <div class="panel"><h3>Screening</h3>
       <div class="screen ${mineAssigned ? "mine" : ""}"><h3 style="font-size:18px;margin:0 0 4px">${mineAssigned ? "Your screening vote" : "Your vote"}</h3>
-        ${mineAssigned ? `<p class="mute small" style="margin:0 0 10px">You're one of this applicant's ${assignedTo(id).length} assigned reviewers.${qi >= 0 ? ` ${queue.filter((x) => !myVote(x.id)).length} left in your queue.` : ""}</p>` : ""}
+        ${mineAssigned ? `${qi >= 0 ? `<p class="mute small" style="margin:0 0 10px">${queue.filter((x) => !myVote(x.id)).length} left in your queue</p>` : ""}` : ""}
         <div class="vbtns" role="group" aria-label="Your vote">${Object.entries(VOTE).map(([v, [l, c]]) => `<button type="button" class="vbtn ${c}" data-vote="${v}" aria-pressed="${mine?.vote === v}">${l}</button>`).join("")}</div>
         <label style="margin-top:10px">Comment (optional)<textarea id="rvCom" rows="3">${esc(mine?.comment || "")}</textarea></label>
         <p class="row"><button class="btn p" type="button" id="rvSave">${mine?.vote ? "Update vote" : "Save vote"}</button>${qi >= 0 ? `<button class="btn" type="button" id="rvNext">Save and next →</button>` : ""}<span id="rvMsg" class="small mute" role="status"></span></p></div>
@@ -1123,7 +1122,7 @@ function drawer(id, keepScroll) {
       ${hideOthers ? '<p class="mute small">Other reviewers\' votes show after you vote, so they don\'t sway yours.</p>'
         : revs.filter((x) => x.vote || x.comment).map((x) => `<div class="note"><b>${esc(memberName(x.member_id))}</b> ${voteDot(x.vote)}<p>${esc(x.comment || "")}</p></div>`).join("") || '<p class="mute small">No reviews yet.</p>'}
       ${isAdmin() ? decBtns("app_decision", [["Yes", "Invite to round 1"], ["No", "Cut", 1]], a.app_decision)
-        : `<p class="mute small" style="margin-top:12px">${a.app_decision ? `Decision: <b>${a.app_decision === "Yes" ? "Invited to round 1" : "Cut"}</b>` : "Exec goes over all the votes together. An admin then invites or cuts."}</p>`}</div>`;
+        : `<p class="mute small" style="margin-top:12px">${a.app_decision ? `Decision: <b>${a.app_decision === "Yes" ? "Invited to round 1" : "Cut"}</b>` : ""}</p>`}</div>`;
   const pR1 = `<div class="panel"><h3>Round 1 · behavioral ${s.r1_rating != null ? `<span class="mute small">rating ${fmtNum(s.r1_rating)}</span>` : ""}</h3>${ivBlock(a, "R1")}
       ${decBtns("r1_decision", [["Yes", "Advance to case"], ["No", "Cut", 1]], a.r1_decision)}</div>`;
   const pR2 = `<div class="panel"><h3>Round 2 · case ${s.final_score != null ? `<span class="mute small">final score ${fmtNum(s.final_score)}</span>` : ""}</h3>${ivBlock(a, "R2")}
