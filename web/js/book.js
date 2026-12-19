@@ -8,7 +8,8 @@ const LOGO_WHITE = "https://cdn.prod.website-files.com/63b610d81215b25001c51b2b/
 $("#logoSlot").innerHTML = `<picture><source srcset="${LOGO_WHITE}" media="(prefers-color-scheme: dark)"><img class="logo" src="${LOGO}" alt="180 Degrees Consulting" onerror="this.closest('picture').outerHTML='<span class=&quot;logo-fallback&quot;><b>180</b> Degrees Consulting</span>'"></picture>`;
 
 const p = new URLSearchParams(location.search);
-const cycle = p.get("c"), round = p.get("r") === "R2" ? "R2" : "R1";
+let cycle = p.get("c");
+const round = (document.body.dataset.round || p.get("r")) === "R2" ? "R2" : "R1";
 const what = round === "R1" ? "behavioral interview" : "case interview";
 const main = $("#main");
 const st = { email: sessionStorage.getItem("bk_email") || "", me: null, open: [], pick: null, busy: false };
@@ -88,5 +89,8 @@ async function book() {
   window.scrollTo(0, 0);
 }
 
-if (!configured || !cycle) main.innerHTML = head("This booking link is incomplete. Please use the link from your invite email.");
-else if (st.email) load(); else askEmail();
+(async () => {
+  if (configured && !cycle) { const { data } = await sb.rpc("public_active_cycle"); cycle = data || null; }
+  if (!configured || !cycle) main.innerHTML = head("Interview booking isn't open right now. Please use the link from your invite email.");
+  else if (st.email) load(); else askEmail();
+})();

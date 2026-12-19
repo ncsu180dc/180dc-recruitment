@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book your interview · 180 Degrees Consulting NC State</title>
+<meta name="theme-color" content="#73a634">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/style.css">
+<style>
+.wrap{max-width:760px}
+header{border-top:6px solid var(--brand);padding-top:18px;margin-bottom:8px}
+h1{font-size:clamp(28px,5vw,40px);margin:18px 0 4px}
+.lead{color:var(--mute);margin:0 0 20px}
+form.who{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+form.who label{flex:1 1 260px}
+.day{font-size:18px;margin:24px 0 8px}
+.times{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.times button{padding:12px 8px;border:1.5px solid var(--edge);border-radius:8px;background:none;font:inherit;font-weight:700;cursor:pointer;color:inherit}
+.times button:hover{border-color:var(--brand)}
+.times button[aria-pressed="true"]{background:var(--brandbg);border-color:var(--brandbg);color:var(--brandfg)}
+.times small{display:block;font-weight:400;color:var(--mute)}
+.times button[aria-pressed="true"] small{color:inherit}
+.booked{border:1.5px solid var(--brand);border-radius:10px;padding:16px 18px;background:var(--brandsoft);margin:18px 0}
+.booked b.big{display:block;font-size:22px;margin:4px 0}
+.err{color:var(--redink);margin:12px 0}
+.bar2{position:sticky;bottom:0;background:var(--bg,Canvas);padding:14px 0;border-top:1px solid var(--line);margin-top:20px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.logo{height:42px}
+</style>
+</head>
+<body data-round="R1">
+<header class="band"><div class="wrap"><span id="logoSlot"></span></div></header>
+<main class="band" style="padding-bottom:48px"><div class="wrap" id="main"><p class="mute">Loading…</p></div></main>
+<script type="module" src="../js/book.js"></script>
+</body>
+</html>

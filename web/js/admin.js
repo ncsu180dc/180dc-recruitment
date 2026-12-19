@@ -709,7 +709,8 @@ async function copy(text, msg) {
 // Emails go out the way the club already sends them: from an exec's own NC State Gmail,
 // To the club inbox, with candidates in BCC (stops them landing in spam). One BCC email per template and track.
 // The app's own booking page. Candidates enter their email there and pick an open time.
-const bookUrl = (R, c = S.cur) => (c ? new URL(`book.html?c=${c.id}&r=${R}`, location.href.split("#")[0]).href : "");
+// Short links work for the active cycle; other cycles keep the long form with the cycle id.
+const bookUrl = (R, c = S.cur) => (!c ? "" : new URL(c.status === "active" ? (R === "R1" ? "interview" : "case") : `book.html?c=${c.id}&r=${R}`, location.href.split("#")[0]).href);
 const MAIL_TO = () => S.settings.mail_to || "ncsu@180dc.org";
 const MAIL_FROM = () => S.settings.mail_from || S.me?.email || "";
 function batchText(t, key, track) {
