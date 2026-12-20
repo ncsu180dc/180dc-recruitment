@@ -689,13 +689,11 @@ function vRankings() {
   });
   if (cap.take != null && scored.length && cap.take > 0) body = line(`In · top ${cap.take}`) + body;
   body += pending.map((a) => row(a, 0, false)).join("");
-  view.innerHTML = `<div class="bar"><div class="seg" role="group" aria-label="Track">${["Consultant", "DCP"].map((k) => `<button type="button" data-rt="${k}" aria-pressed="${t === k}">${k}s</button>`).join("")}</div>
-      <span class="mute small">Final score = behavioral × ${esc(c.w_r1)} + case × ${esc(c.w_r2)}</span></div>
-    <div class="caps"><b>${t}s this cycle</b>
-      <label>Take<input type="number" min="0" id="capTake" value="${cap.take ?? ""}" placeholder="–" ${ad ? "" : "disabled"}></label>
-      <label>Waitlist<input type="number" min="0" id="capWait" value="${cap.take == null && !cap.wait ? "" : cap.wait}" placeholder="0" ${ad ? "" : "disabled"}></label>
-      ${cap.take != null ? `<span class="capsum"><span class="chip in">${n.in} in</span><span class="chip wl">${n.wait} waitlist</span><span class="chip n">${n.out} out</span>${pending.length ? `<span class="mute small">${pending.length} still waiting on R2</span>` : ""}</span>` : '<span class="mute small">Set how many to take to see who\'s in and out.</span>'}
-    </div>
+  view.innerHTML = `<div class="bar"><div class="seg" role="group" aria-label="Track">${["Consultant", "DCP"].map((k) => `<button type="button" data-rt="${k}" aria-pressed="${t === k}">${k}s</button>`).join("")}</div></div>
+    ${cap.take != null ? `<div class="caps"><b>${t}s this cycle</b>
+      ${cap.take != null ? `<span class="capsum"><span>Taking <b>${cap.take}</b> · waitlist <b>${cap.wait}</b></span><span class="chip in">${n.in} in</span><span class="chip wl">${n.wait} waitlist</span><span class="chip n">${n.out} out</span>${pending.length ? `<span class="mute small">${pending.length} still waiting on R2</span>` : ""}</span>` : ""}
+      ${ad ? '<a href="#settings" class="small" style="margin-left:auto;align-self:center">Change in Settings</a>' : ""}
+    </div>` : ""}
     <div class="twocol">
       <div><h2 class="sec" style="margin-top:0">After round 2</h2><table class="stack ranks"><thead><tr><th>#</th><th>Name</th><th>R1</th><th>R2</th><th>Final</th><th>By the numbers</th><th>Decision</th></tr></thead><tbody>
       ${body || '<tr><td colspan="7" class="mute">Nobody has advanced past round 1 yet.</td></tr>'}
@@ -704,18 +702,6 @@ function vRankings() {
       ${r1.map((a, i) => { const s = slotFor(a.id, "R1"); return `<tr class="click ${a.r1_decision === "No" ? "cut" : ""}" data-open="${esc(a.id)}"><td class="rank">${i + 1}</td><td>${esc(fullName(a))}</td><td class="n">${fmtNum(sc(a.id).r1_rating)}</td><td>${esc([memberName(s?.exec_id), memberName(s?.shadow_id)].filter(Boolean).join(" + "))}</td><td>${chip(a.r1_decision)}</td></tr>`; }).join("") || '<tr><td colspan="5" class="mute">No round 1 results yet.</td></tr>'}
       </tbody></table></div></div>`;
   $$("[data-rt]", view).forEach((b) => (b.onclick = () => { S.ui.rankTrack = b.dataset.rt; keepUI(); render(); }));
-  if (ad) {
-    // Save on each change, but redraw only once you've left the boxes so typing isn't interrupted.
-    let dirty = false;
-    const save = async () => {
-      const take = $("#capTake").value.trim(), wait = $("#capWait").value.trim();
-      const v = take === "" ? "" : `${Math.max(0, Math.round(+take))},${Math.max(0, Math.round(+wait || 0))}`;
-      S.settings[`caps:${c.id}:${t}`] = v; dirty = true;
-      await q(sb.from("app_settings").upsert([{ key: `caps:${c.id}:${t}`, value: v }]));
-    };
-    ["capTake", "capWait"].forEach((k) => { $("#" + k).onchange = save; $("#" + k).onkeydown = (e) => { if (e.key === "Enter") { e.target.blur(); } }; });
-    $(".caps", view).addEventListener("focusout", (e) => { if (!e.relatedTarget || !e.relatedTarget.closest(".caps")) setTimeout(() => { if (dirty) render(); }, 0); });
-  }
   bindCommon();
 }
 
@@ -855,6 +841,10 @@ function vSettings() {
       <label>Case weight<input id="cW2" type="number" step="0.05" min="0" max="1" value="${esc(c.w_r2)}" ${dis}></label></div>
     <label style="margin-top:12px">Client teams (one per line)<textarea id="cTeams" ${dis}>${esc((c.teams || []).join("\n"))}</textarea></label>
 
+    <h2 class="sec">How many we're taking</h2>
+    <div class="grid capgrid">${["Consultant", "DCP"].map((t) => { const cp = capsOf(t); return `
+      <label>${t}s to take<input type="number" min="0" data-cap="${t}" data-k="take" value="${cp.take ?? ""}" placeholder="–" ${dis}></label>
+      <label>${t} waitlist<input type="number" min="0" data-cap="${t}" data-k="wait" value="${cp.take == null && !cp.wait ? "" : cp.wait}" placeholder="0" ${dis}></label>`; }).join("")}</div>
     <h2 class="sec">Interviews</h2>
     <label class="row small" style="font-weight:400"><input type="checkbox" id="cShadowIv" ${shadowIv() ? "checked" : ""} ${dis}> Shadows can be picked as interviewers this cycle (off: only exec and admins)</label>
     <h2 class="sec">Interview questions</h2>
@@ -914,6 +904,13 @@ function vSettings() {
         r1_match: $("#cM1").value.trim() || "round 1", r2_match: $("#cM2").value.trim() || "round 2" }).eq("id", c.id));
       await reloadAll("Cycle saved");
     };
+    $$("[data-cap]", view).forEach((el) => (el.onchange = async () => {
+      const t = el.dataset.cap, take = $(`[data-cap="${t}"][data-k="take"]`, view).value.trim(), wait = $(`[data-cap="${t}"][data-k="wait"]`, view).value.trim();
+      const v = take === "" ? "" : `${Math.max(0, Math.round(+take))},${Math.max(0, Math.round(+wait || 0))}`;
+      S.settings[`caps:${c.id}:${t}`] = v;
+      await q(sb.from("app_settings").upsert([{ key: `caps:${c.id}:${t}`, value: v }]));
+      toast(`${t} numbers saved`);
+    }));
     $("#gSave").onclick = async () => {
       await q(sb.from("app_settings").upsert([{ key: "guide:R1:" + c.id, value: $("#gR1").value.trim() }, { key: "guide:R2:" + c.id, value: $("#gR2").value.trim() }]));
       await reloadAll("Interview questions saved");
