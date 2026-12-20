@@ -661,22 +661,61 @@ async function addByHand(who, round, when, room, mins) {
 }
 
 /* ============================== rankings ============================== */
+// How many of each track to take / waitlist this cycle (Settings key caps:<cycle>:<track> = "take,wait").
+const capsOf = (t) => { const [take, wait] = String(S.settings[`caps:${S.cur?.id}:${t}`] || "").split(",").map((x) => (x === "" || x == null ? null : +x)); return { take: take ?? null, wait: wait ?? 0 }; };
 function vRankings() {
-  const t = S.ui.rankTrack, c = S.cur;
+  const t = S.ui.rankTrack, c = S.cur, ad = isAdmin();
   const pool = S.apps.filter((a) => a.track === t && (a.r1_decision || sc(a.id).r1_rating != null));
   const r2 = pool.filter((a) => a.r1_decision === "Yes").sort((x, y) => (sc(y.id).final_score ?? -1) - (sc(x.id).final_score ?? -1) || (sc(y.id).r1_rating ?? -1) - (sc(x.id).r1_rating ?? -1));
   const r1 = [...pool].sort((x, y) => (sc(y.id).r1_rating ?? -1) - (sc(x.id).r1_rating ?? -1));
   const adv = (a) => [slotFor(a.id, "R1")?.advocates, slotFor(a.id, "R2")?.advocates].filter(Boolean).join("; ");
+  // Projection by the numbers alone: top N in, next M waitlist, rest out. Only people with a final score are placed.
+  const cap = capsOf(t), scored = r2.filter((a) => sc(a.id).final_score != null), pending = r2.filter((a) => sc(a.id).final_score == null);
+  const band = (i) => (cap.take == null ? null : i < cap.take ? "in" : i < cap.take + cap.wait ? "wait" : "out");
+  const BAND = { in: ["In", "in"], wait: ["Waitlist", "wl"], out: ["Out", "n"] };
+  const n = { in: 0, wait: 0, out: 0 }; scored.forEach((_, i) => band(i) && n[band(i)]++);
+  const tie = (i) => { const f = (j) => sc(scored[j]?.id)?.final_score; return band(i) && ((i + 1 < scored.length && band(i + 1) !== band(i) && f(i + 1) === f(i)) || (i > 0 && band(i - 1) !== band(i) && f(i - 1) === f(i))); };
+  const row = (a, i, placed) => `<tr class="click band-${placed ? band(i) || "none" : "none"}" data-open="${esc(a.id)}"><td class="rank">${placed ? i + 1 : "–"}</td>
+    <td>${esc(fullName(a))}${adv(a) ? `<div class="mute small">Advocates: ${esc(adv(a))}</div>` : ""}</td>
+    <td class="n">${fmtNum(sc(a.id).r1_rating)}</td><td class="n">${fmtNum(sc(a.id).r2_rating)}</td><td class="n" style="color:var(--brandink)">${fmtNum(sc(a.id).final_score)}</td>
+    <td>${placed && band(i) ? `<span class="chip ${BAND[band(i)][1]}">${BAND[band(i)][0]}</span>${tie(i) ? ' <span class="chip wl" title="Same final score as someone on the other side of the line">Tie</span>' : ""}` : placed ? "" : '<span class="mute small">No R2 score yet</span>'}</td>
+    <td>${chip(a.r2_decision)}</td></tr>`;
+  const line = (label) => `<tr class="cutline"><td colspan="7">${label}</td></tr>`;
+  let body = "";
+  scored.forEach((a, i) => {
+    if (cap.take != null && i === cap.take && i < scored.length) body += line(cap.wait ? `Waitlist · next ${cap.wait}` : "Out");
+    else if (cap.take != null && cap.wait && i === cap.take + cap.wait) body += line("Out");
+    body += row(a, i, true);
+  });
+  if (cap.take != null && scored.length && cap.take > 0) body = line(`In · top ${cap.take}`) + body;
+  body += pending.map((a) => row(a, 0, false)).join("");
   view.innerHTML = `<div class="bar"><div class="seg" role="group" aria-label="Track">${["Consultant", "DCP"].map((k) => `<button type="button" data-rt="${k}" aria-pressed="${t === k}">${k}s</button>`).join("")}</div>
       <span class="mute small">Final score = behavioral × ${esc(c.w_r1)} + case × ${esc(c.w_r2)}</span></div>
+    <div class="caps"><b>${t}s this cycle</b>
+      <label>Take<input type="number" min="0" id="capTake" value="${cap.take ?? ""}" placeholder="–" ${ad ? "" : "disabled"}></label>
+      <label>Waitlist<input type="number" min="0" id="capWait" value="${cap.take == null && !cap.wait ? "" : cap.wait}" placeholder="0" ${ad ? "" : "disabled"}></label>
+      ${cap.take != null ? `<span class="capsum"><span class="chip in">${n.in} in</span><span class="chip wl">${n.wait} waitlist</span><span class="chip n">${n.out} out</span>${pending.length ? `<span class="mute small">${pending.length} still waiting on R2</span>` : ""}</span>` : '<span class="mute small">Set how many to take to see who\'s in and out.</span>'}
+    </div>
     <div class="twocol">
-      <div><h2 class="sec" style="margin-top:0">After round 2</h2><table class="stack"><thead><tr><th>#</th><th>Name</th><th>R1</th><th>R2</th><th>Final</th><th>Decision</th></tr></thead><tbody>
-      ${r2.map((a, i) => `<tr class="click ${a.r2_decision === "No" ? "cut" : ""}" data-open="${esc(a.id)}"><td class="rank">${i + 1}</td><td>${esc(fullName(a))}${adv(a) ? `<div class="mute small">Advocates: ${esc(adv(a))}</div>` : ""}</td><td class="n">${fmtNum(sc(a.id).r1_rating)}</td><td class="n">${fmtNum(sc(a.id).r2_rating)}</td><td class="n" style="color:var(--brandink)">${fmtNum(sc(a.id).final_score)}</td><td>${chip(a.r2_decision)}</td></tr>`).join("") || '<tr><td colspan="6" class="mute">Nobody has advanced past round 1 yet.</td></tr>'}
+      <div><h2 class="sec" style="margin-top:0">After round 2</h2><table class="stack ranks"><thead><tr><th>#</th><th>Name</th><th>R1</th><th>R2</th><th>Final</th><th>By the numbers</th><th>Decision</th></tr></thead><tbody>
+      ${body || '<tr><td colspan="7" class="mute">Nobody has advanced past round 1 yet.</td></tr>'}
       </tbody></table></div>
       <div><h2 class="sec" style="margin-top:0">Round 1</h2><table class="stack"><thead><tr><th>#</th><th>Name</th><th>Rating</th><th>Interviewers</th><th>Decision</th></tr></thead><tbody>
       ${r1.map((a, i) => { const s = slotFor(a.id, "R1"); return `<tr class="click ${a.r1_decision === "No" ? "cut" : ""}" data-open="${esc(a.id)}"><td class="rank">${i + 1}</td><td>${esc(fullName(a))}</td><td class="n">${fmtNum(sc(a.id).r1_rating)}</td><td>${esc([memberName(s?.exec_id), memberName(s?.shadow_id)].filter(Boolean).join(" + "))}</td><td>${chip(a.r1_decision)}</td></tr>`; }).join("") || '<tr><td colspan="5" class="mute">No round 1 results yet.</td></tr>'}
       </tbody></table></div></div>`;
   $$("[data-rt]", view).forEach((b) => (b.onclick = () => { S.ui.rankTrack = b.dataset.rt; keepUI(); render(); }));
+  if (ad) {
+    // Save on each change, but redraw only once you've left the boxes so typing isn't interrupted.
+    let dirty = false;
+    const save = async () => {
+      const take = $("#capTake").value.trim(), wait = $("#capWait").value.trim();
+      const v = take === "" ? "" : `${Math.max(0, Math.round(+take))},${Math.max(0, Math.round(+wait || 0))}`;
+      S.settings[`caps:${c.id}:${t}`] = v; dirty = true;
+      await q(sb.from("app_settings").upsert([{ key: `caps:${c.id}:${t}`, value: v }]));
+    };
+    ["capTake", "capWait"].forEach((k) => { $("#" + k).onchange = save; $("#" + k).onkeydown = (e) => { if (e.key === "Enter") { e.target.blur(); } }; });
+    $(".caps", view).addEventListener("focusout", (e) => { if (!e.relatedTarget || !e.relatedTarget.closest(".caps")) setTimeout(() => { if (dirty) render(); }, 0); });
+  }
   bindCommon();
 }
 
